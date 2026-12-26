@@ -35,13 +35,53 @@ export class AuthService {
         return '/';
     }
 
+    private static readonly DEMO_USERS: Record<string, { full_name: string; role: string; is_admin: boolean }> = {
+        admin: { full_name: 'R. K. Sharma', role: 'Administrator', is_admin: true },
+        manager: { full_name: 'S. Patil', role: 'Manager', is_admin: false },
+        accountant: { full_name: 'G. Kulkarni', role: 'Accountant', is_admin: false },
+        cashier: { full_name: 'V. Murugan', role: 'Cashier', is_admin: false },
+        storekeeper: { full_name: 'Anand Kumar', role: 'Store Keeper', is_admin: false },
+        labour: { full_name: 'Ramesh Naik', role: 'Labour', is_admin: false },
+        worker: { full_name: 'Suresh Gowda', role: 'Worker', is_admin: false },
+    };
+
+    private static tryOfflineLogin(credentials: LoginRequest): LoginResponse | null {
+        const username = credentials.username.trim().toLowerCase();
+        const demoUser = this.DEMO_USERS[username];
+        if (!demoUser || credentials.password !== 'admin123') {
+            return null;
+        }
+
+        const demoResponse: LoginResponse = {
+            success: true,
+            access: `demo-token-${username}-${Date.now()}`,
+            refresh: '',
+            username,
+            full_name: demoUser.full_name,
+            role: demoUser.role,
+            roles: [demoUser.role],
+            user_type: demoUser.is_admin ? 'admin' : 'staff',
+            is_admin: demoUser.is_admin,
+            can_view_all: demoUser.is_admin || demoUser.role === 'Manager' || demoUser.role === 'Accountant',
+            can_create: demoUser.is_admin || demoUser.role !== 'Labour',
+        };
+
+        this.setSession(demoResponse);
+        return demoResponse;
+    }
+
     static async login(credentials: LoginRequest): Promise<LoginResponse> {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
+
         try {
             const response = await fetch(`${environment.apiUrl}/login/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(credentials),
+                signal: controller.signal,
             });
+            clearTimeout(timeoutId);
 
             // Read body first, then branch on response.ok
             const data: LoginResponse = await response.json().catch(() => null as unknown as LoginResponse);
@@ -76,6 +116,16 @@ export class AuthService {
             return data;
 
         } catch (error) {
+            clearTimeout(timeoutId);
+            // If the backend is unreachable (e.g. GitHub Pages without local backend running),
+            // allow instant login with built-in demo credentials.
+            const isNetworkError = error instanceof TypeError || (error instanceof DOMException && error.name === 'AbortError');
+            if (isNetworkError) {
+                const offlineResult = this.tryOfflineLogin(credentials);
+                if (offlineResult) {
+                    return offlineResult;
+                }
+            }
             console.error('Login failed:', error);
             throw error;
         }
@@ -177,7 +227,7 @@ export class AuthService {
         localStorage.removeItem('fertilizer_auth_session');
 
         this.removeActivityListeners();
-        window.location.href = '/login';
+        window.location.href = `${import.meta.env.BASE_URL}login`;
     }
 
     static isAuthenticated(): boolean {
