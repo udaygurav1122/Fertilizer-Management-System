@@ -111,23 +111,21 @@ const STAFF_STORAGE_KEY = 'fertilizer_staff_config';
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // STRICT AUTH: Do not log in by default unless a valid session exists in localStorage
+  // Always start unauthenticated on page open so every new tab/window/browser lands on Login
   const [user, setUser] = useState<User | null>(() => {
     try {
-      const stored = localStorage.getItem(AUTH_STORAGE_KEY);
-      if (stored) {
-        return JSON.parse(stored);
-      }
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
+      localStorage.removeItem('user_data');
     } catch (e) {
-      console.error('Error loading auth from localStorage:', e);
+      console.error('Error clearing auth from localStorage:', e);
     }
-    // Returning null ensures unauthenticated users land directly on the Login page
     return null;
   });
 
-  const [token, setToken] = useState<string | null>(() => {
-    return localStorage.getItem(TOKEN_STORAGE_KEY) || null;
-  });
+  const [token, setToken] = useState<string | null>(null);
 
   const [roles, setRoles] = useState<RoleDefinition[]>(() => {
     try {
