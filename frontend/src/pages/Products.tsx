@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import { Pencil } from 'lucide-react';
 import { formatCurrency, formatDate } from '../data/mockData';
 import { api } from '../services/api';
 import type { Product } from '../types';
@@ -378,8 +379,8 @@ const Products: React.FC = () => {
                     </td>
                     <td style={{ padding: '11px 14px' }}>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button title="Edit" className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 9px', borderRadius: 8 }}
-                          onClick={() => { setEditProduct(p); setShowModal(true); }}>Edit</button>
+                        <button title="Edit" aria-label="Edit Product" className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 8px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                          onClick={() => { setEditProduct(p); setShowModal(true); }}><Pencil size={15} /></button>
                         <button title="View" className="btn btn-sm btn-ghost" style={{ padding: '5px 9px', borderRadius: 8 }}>View</button>
                       </div>
                     </td>

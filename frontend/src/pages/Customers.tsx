@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import { Pencil } from 'lucide-react';
 import { formatCurrency, getInitials, getAvatarColor } from '../data/mockData';
 import { api } from '../services/api';
 import type { Customer } from '../types';
@@ -114,16 +115,25 @@ const CustomerDetailModal = ({ customer, onClose }: { customer: Customer; onClos
   );
 };
 
-const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) => {
-  const [name, setName] = useState('');
-  const [mobile, setMobile] = useState('');
-  const [email, setEmail] = useState('');
-  const [customerType, setCustomerType] = useState('Regular');
-  const [address, setAddress] = useState('');
-  const [village, setVillage] = useState('');
-  const [taluk, setTaluk] = useState('');
-  const [district, setDistrict] = useState('');
-  const [creditLimit, setCreditLimit] = useState('');
+const CustomerModal = ({
+  customer,
+  onClose,
+  onSaved,
+}: {
+  customer?: Customer;
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const [name, setName] = useState(customer?.name || '');
+  const [mobile, setMobile] = useState(customer?.mobile || '');
+  const [email, setEmail] = useState(customer?.email || '');
+  const [customerType, setCustomerType] = useState(customer?.customer_type || 'Regular');
+  const [address, setAddress] = useState(customer?.address || '');
+  const [village, setVillage] = useState(customer?.village || '');
+  const [taluk, setTaluk] = useState(customer?.taluk || '');
+  const [district, setDistrict] = useState(customer?.district || '');
+  const [creditLimit, setCreditLimit] = useState(String(customer?.credit_limit ?? ''));
+  const [status, setStatus] = useState<'active' | 'inactive'>(customer?.status || 'active');
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
@@ -133,7 +143,7 @@ const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
     }
     setSaving(true);
     try {
-      await api.createCustomer({
+      const payload = {
         name: name.trim(),
         mobile: mobile.trim(),
         email: email.trim(),
@@ -143,8 +153,15 @@ const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
         taluk: taluk.trim(),
         district: district.trim(),
         credit_limit: Number(creditLimit || 0),
-      });
-      toast.success('Customer saved to database');
+        status,
+      };
+      if (customer?.id) {
+        await api.updateCustomer(customer.id, payload);
+        toast.success('Customer updated successfully');
+      } else {
+        await api.createCustomer(payload);
+        toast.success('Customer saved to database');
+      }
       onSaved();
       onClose();
     } catch (err: any) {
@@ -158,7 +175,7 @@ const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>Add New Customer</h3>
+          <h3>{customer ? `Edit Customer (${customer.customer_id})` : 'Add New Customer'}</h3>
           <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
         <div className="modal-body">
@@ -178,12 +195,17 @@ const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
             <div className="form-group"><label className="form-label">Taluk</label><input className="form-input" value={taluk} onChange={e => setTaluk(e.target.value)} placeholder="Taluk" /></div>
             <div className="form-group"><label className="form-label">District</label><input className="form-input" value={district} onChange={e => setDistrict(e.target.value)} placeholder="District" /></div>
           </div>
-          <div className="form-group"><label className="form-label">Credit Limit (Rs.)</label><input className="form-input" type="number" value={creditLimit} onChange={e => setCreditLimit(e.target.value)} placeholder="0" /></div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Credit Limit (Rs.)</label><input className="form-input" type="number" value={creditLimit} onChange={e => setCreditLimit(e.target.value)} placeholder="0" /></div>
+            <div className="form-group"><label className="form-label">Status</label>
+              <select className="form-select" value={status} onChange={e => setStatus(e.target.value as 'active' | 'inactive')}><option value="active">Active</option><option value="inactive">Inactive</option></select>
+            </div>
+          </div>
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving...' : 'Save Customer'}
+            {saving ? 'Saving...' : customer ? 'Update Customer' : 'Save Customer'}
           </button>
         </div>
       </div>
@@ -198,6 +220,7 @@ const Customers: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('All');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | undefined>();
+  const [editCustomer, setEditCustomer] = useState<Customer | undefined>();
   const [showAdd, setShowAdd] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -277,7 +300,7 @@ const Customers: React.FC = () => {
           <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>Customers</h2>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '2px 0 0' }}>Manage customer information and financials &middot; {totalCount} customers</p>
         </div>
-        <button className="btn btn-primary" id="add-customer-btn" style={{ flexShrink: 0 }} onClick={() => setShowAdd(true)}>
+        <button className="btn btn-primary" id="add-customer-btn" style={{ flexShrink: 0 }} onClick={() => { setEditCustomer(undefined); setShowAdd(true); }}>
           + Add Customer
         </button>
       </div>
@@ -368,7 +391,15 @@ const Customers: React.FC = () => {
                   <td style={{ padding: '11px 14px' }}>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <button className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 9px', borderRadius: 8 }} onClick={() => setSelectedCustomer(c)}>View</button>
-                      <button className="btn btn-sm btn-ghost" style={{ padding: '5px 9px', borderRadius: 8 }}>Edit</button>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        style={{ padding: '5px 8px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                        title="Edit Customer"
+                        aria-label="Edit Customer"
+                        onClick={() => { setEditCustomer(c); setShowAdd(true); }}
+                      >
+                        <Pencil size={15} />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -397,7 +428,13 @@ const Customers: React.FC = () => {
       </div>
 
       {selectedCustomer && <CustomerDetailModal customer={selectedCustomer} onClose={() => setSelectedCustomer(undefined)} />}
-      {showAdd && <AddCustomerModal onClose={() => setShowAdd(false)} onSaved={loadCustomers} />}
+      {showAdd && (
+        <CustomerModal
+          customer={editCustomer}
+          onClose={() => { setShowAdd(false); setEditCustomer(undefined); }}
+          onSaved={loadCustomers}
+        />
+      )}
     </div>
   );
 };

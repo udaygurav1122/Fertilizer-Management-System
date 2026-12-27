@@ -1,17 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
+import { Pencil } from 'lucide-react';
 import { formatCurrency } from '../data/mockData';
 import { api } from '../services/api';
 import type { Supplier } from '../types';
 
-const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) => {
-  const [name, setName] = useState('');
-  const [contactPerson, setContactPerson] = useState('');
-  const [mobile, setMobile] = useState('');
-  const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
-  const [gstNumber, setGstNumber] = useState('');
-  const [supplierType, setSupplierType] = useState('Manufacturer');
+const SupplierModal = ({
+  supplier,
+  onClose,
+  onSaved,
+}: {
+  supplier?: Supplier;
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const [name, setName] = useState(supplier?.name || '');
+  const [contactPerson, setContactPerson] = useState(supplier?.contact_person || '');
+  const [mobile, setMobile] = useState(supplier?.mobile || '');
+  const [email, setEmail] = useState(supplier?.email || '');
+  const [address, setAddress] = useState(supplier?.address || '');
+  const [gstNumber, setGstNumber] = useState(supplier?.gst_number || '');
+  const [supplierType, setSupplierType] = useState(supplier?.supplier_type || 'Manufacturer');
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
@@ -21,7 +30,7 @@ const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
     }
     setSaving(true);
     try {
-      await api.createSupplier({
+      const payload = {
         name: name.trim(),
         contact_person: contactPerson.trim(),
         mobile: mobile.trim(),
@@ -29,8 +38,14 @@ const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
         address: address.trim(),
         gst_number: gstNumber.trim(),
         supplier_type: supplierType,
-      });
-      toast.success('Supplier saved to database');
+      };
+      if (supplier?.id) {
+        await api.updateSupplier(supplier.id, payload);
+        toast.success('Supplier updated successfully');
+      } else {
+        await api.createSupplier(payload);
+        toast.success('Supplier saved to database');
+      }
       onSaved();
       onClose();
     } catch (err: any) {
@@ -44,7 +59,7 @@ const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal modal-md" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <h3>Add New Supplier</h3>
+          <h3>{supplier ? 'Edit Supplier' : 'Add New Supplier'}</h3>
           <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
         <div className="modal-body">
@@ -67,7 +82,7 @@ const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: 
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving...' : 'Save Supplier'}
+            {saving ? 'Saving...' : supplier ? 'Update Supplier' : 'Save Supplier'}
           </button>
         </div>
       </div>
@@ -83,6 +98,7 @@ const Suppliers: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterType, setFilterType] = useState('All');
+  const [editSupplier, setEditSupplier] = useState<Supplier | undefined>();
   const [showAdd, setShowAdd] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -162,7 +178,7 @@ const Suppliers: React.FC = () => {
           <h2 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>Suppliers</h2>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '2px 0 0' }}>Manage your fertilizer suppliers &middot; {totalCount} suppliers</p>
         </div>
-        <button className="btn btn-primary" id="add-supplier-btn" style={{ flexShrink: 0 }} onClick={() => setShowAdd(true)}>+ Add Supplier</button>
+        <button className="btn btn-primary" id="add-supplier-btn" style={{ flexShrink: 0 }} onClick={() => { setEditSupplier(undefined); setShowAdd(true); }}>+ Add Supplier</button>
       </div>
 
       {/* Stats */}
@@ -241,7 +257,15 @@ const Suppliers: React.FC = () => {
                   <td style={{ padding: '11px 14px' }}>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <button className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 9px', borderRadius: 8 }}>View</button>
-                      <button className="btn btn-sm btn-ghost" style={{ padding: '5px 9px', borderRadius: 8 }}>Edit</button>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        style={{ padding: '5px 8px', borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+                        title="Edit Supplier"
+                        aria-label="Edit Supplier"
+                        onClick={() => { setEditSupplier(s); setShowAdd(true); }}
+                      >
+                        <Pencil size={15} />
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -267,7 +291,13 @@ const Suppliers: React.FC = () => {
           </div>
         </div>
       </div>
-      {showAdd && <AddSupplierModal onClose={() => setShowAdd(false)} onSaved={loadSuppliers} />}
+      {showAdd && (
+        <SupplierModal
+          supplier={editSupplier}
+          onClose={() => { setShowAdd(false); setEditSupplier(undefined); }}
+          onSaved={loadSuppliers}
+        />
+      )}
     </div>
   );
 };
