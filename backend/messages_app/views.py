@@ -1,8 +1,19 @@
-from django.http import JsonResponse
+from django.db.models import Q
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_datetime_val, parse_json_body, serialize_value, to_decimal
+from api_helpers import (
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    parse_datetime_val,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+)
 from customers.models import Customer
 from .models import Message
 
@@ -11,7 +22,7 @@ def message_to_dict(msg):
     return {
         'id': msg.id,
         'customer_id': msg.customer_id,
-        'customer_name': msg.customer.name,
+        'customer_name': msg.customer.name if msg.customer else None,
         'email': msg.email,
         'message_type': msg.message_type,
         'subject': msg.subject,
@@ -24,25 +35,36 @@ def message_to_dict(msg):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def message_list_create(request):
-    """List or create customer reminder messages without serializers."""
-    if request.method == 'GET':
-        qs = Message.objects.select_related('customer').all()
-        msg_type = request.GET.get('message_type', '').strip()
-        if msg_type:
-            qs = qs.filter(message_type__iexact=msg_type)
-        return JsonResponse({'success': True, 'data': [message_to_dict(m) for m in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = Message.objects.select_related('customer').all()
+            search = (request.GET.get('search') or '').strip()
+            msg_type = (request.GET.get('message_type') or '').strip()
+            status_filter = (request.GET.get('status') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(
+                    Q(customer__name__icontains=search)
+                    | Q(subject__icontains=search)
+                    | Q(related_invoice__icontains=search)
+                    | Q(body__icontains=search)
+                )
+            if msg_type and msg_type.lower() != 'all':
+                queryset = queryset.filter(message_type__iexact=msg_type)
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(status=status_filter)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, message_to_dict)
+
+        data = get_request_data(request)
         customer_id = data.get('customer_id') or data.get('customer')
         customer = Customer.objects.filter(pk=customer_id).first()
         if not customer:
-            return not_found('Customer')
+            return not_found_response('Customer')
 
         msg = Message.objects.create(
             customer=customer,
@@ -55,37 +77,36 @@ def message_list_create(request):
             sent_date=parse_datetime_val(data.get('sent_date'), timezone.now()),
             status=str(data.get('status', 'sent')) or 'sent',
         )
-        return JsonResponse({'success': True, 'data': message_to_dict(msg)}, status=201)
+        return Response({'status': True, 'data': message_to_dict(msg)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def message_detail(request, pk):
-    """Retrieve, update, or delete a message by ID."""
-    msg = Message.objects.select_related('customer').filter(pk=pk).first()
-    if not msg:
-        return not_found('Message')
+    try:
+        msg = Message.objects.select_related('customer').filter(pk=pk).first()
+        if not msg:
+            return not_found_response('Message')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': message_to_dict(msg)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': message_to_dict(msg)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            for field in ['email', 'message_type', 'subject', 'related_invoice', 'body', 'status']:
+                if field in data:
+                    setattr(msg, field, str(data[field] or ''))
+            if 'amount' in data:
+                msg.amount = to_decimal(data['amount']) if data['amount'] not in (None, '') else None
 
-        for field in ['email', 'message_type', 'subject', 'related_invoice', 'body', 'status']:
-            if field in data:
-                setattr(msg, field, str(data[field] or ''))
-        if 'amount' in data:
-            msg.amount = to_decimal(data['amount']) if data['amount'] not in (None, '') else None
+            msg.save()
+            return Response({'status': True, 'data': message_to_dict(msg)}, status=status.HTTP_200_OK)
 
-        msg.save()
-        return JsonResponse({'success': True, 'data': message_to_dict(msg)})
-
-    if request.method == 'DELETE':
         msg.delete()
-        return JsonResponse({'success': True, 'message': 'Message deleted'})
+        return Response({'status': True, 'message': 'Message deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

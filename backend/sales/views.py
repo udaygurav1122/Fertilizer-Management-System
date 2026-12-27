@@ -1,10 +1,25 @@
 from decimal import Decimal
 from django.db import transaction
-from django.http import JsonResponse
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_date_val, parse_json_body, serialize_value, to_decimal, to_int
+from api_helpers import (
+    error_response,
+    format_date_ddmmyyyy,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    parse_date_val,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+    to_int,
+)
 from customers.models import Customer
 from inventory.models import InventoryItem
 from products.models import Product
@@ -16,9 +31,9 @@ def sale_to_dict(sale):
     return {
         'id': sale.id,
         'invoice_number': sale.invoice_number,
-        'invoice_date': serialize_value(sale.invoice_date),
+        'invoice_date': format_date_ddmmyyyy(sale.invoice_date),
         'customer_id': sale.customer_id,
-        'customer_name': sale.customer.name,
+        'customer_name': sale.customer.name if sale.customer else None,
         'total_amount': serialize_value(sale.total_amount),
         'paid_amount': serialize_value(sale.paid_amount),
         'outstanding_amount': serialize_value(sale.outstanding_amount),
@@ -29,7 +44,7 @@ def sale_to_dict(sale):
             {
                 'id': item.id,
                 'product_id': item.product_id,
-                'product_name': item.product.name,
+                'product_name': item.product.name if item.product else None,
                 'quantity': item.quantity,
                 'rate': serialize_value(item.rate),
                 'discount': serialize_value(item.discount),
@@ -43,29 +58,42 @@ def sale_to_dict(sale):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def sale_list_create(request):
-    """List or create sales invoices without serializers."""
-    if request.method == 'GET':
-        qs = Sale.objects.select_related('customer').prefetch_related('items__product').all()
-        status_val = request.GET.get('payment_status', '').strip()
-        if status_val:
-            qs = qs.filter(payment_status=status_val)
-        return JsonResponse({'success': True, 'data': [sale_to_dict(s) for s in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = (
+                Sale.objects.annotate(invoice_date_str=Cast('invoice_date', CharField()))
+                .select_related('customer')
+                .prefetch_related('items__product')
+                .all()
+            )
+            search = (request.GET.get('search') or '').strip()
+            status_filter = (request.GET.get('payment_status') or request.GET.get('status') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(
+                    Q(invoice_number__icontains=search)
+                    | Q(customer__name__icontains=search)
+                    | Q(customer__mobile__icontains=search)
+                    | Q(invoice_date_str__icontains=search)
+                )
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(payment_status=status_filter)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, sale_to_dict)
+
+        data = get_request_data(request)
         customer_id = data.get('customer_id') or data.get('customer')
         customer = Customer.objects.filter(pk=customer_id).first()
         if not customer:
-            return not_found('Customer')
+            return not_found_response('Customer')
 
         invoice_number = str(data.get('invoice_number', '')).strip() or f"INV-{1000 + Sale.objects.count() + 1}"
         if Sale.objects.filter(invoice_number=invoice_number).exists():
-            return JsonResponse({'success': False, 'message': f'Invoice {invoice_number} already exists'}, status=400)
+            return error_response(f'Invoice {invoice_number} already exists')
 
         items_data = data.get('items') or []
         inv_date = parse_date_val(data.get('invoice_date'), timezone.localdate())
@@ -147,52 +175,51 @@ def sale_list_create(request):
                 customer=customer,
             )
 
-        return JsonResponse({'success': True, 'data': sale_to_dict(sale)}, status=201)
+        return Response({'status': True, 'data': sale_to_dict(sale)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def sale_detail(request, pk):
-    """Retrieve, update, or delete a sale invoice by ID."""
-    sale = Sale.objects.select_related('customer').prefetch_related('items__product').filter(pk=pk).first()
-    if not sale:
-        return not_found('Sale')
+    try:
+        sale = Sale.objects.select_related('customer').prefetch_related('items__product').filter(pk=pk).first()
+        if not sale:
+            return not_found_response('Sale')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': sale_to_dict(sale)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': sale_to_dict(sale)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            if 'paid_amount' in data:
+                sale.paid_amount = to_decimal(data['paid_amount'], sale.paid_amount)
+            if 'total_amount' in data:
+                sale.total_amount = to_decimal(data['total_amount'], sale.total_amount)
+            if 'payment_method' in data:
+                sale.payment_method = str(data['payment_method'] or '')
+            if 'notes' in data:
+                sale.notes = str(data['notes'] or '')
+            if 'invoice_date' in data:
+                sale.invoice_date = parse_date_val(data['invoice_date'], sale.invoice_date)
 
-        if 'paid_amount' in data:
-            sale.paid_amount = to_decimal(data['paid_amount'], sale.paid_amount)
-        if 'total_amount' in data:
-            sale.total_amount = to_decimal(data['total_amount'], sale.total_amount)
-        if 'payment_method' in data:
-            sale.payment_method = str(data['payment_method'] or '')
-        if 'notes' in data:
-            sale.notes = str(data['notes'] or '')
-        if 'invoice_date' in data:
-            sale.invoice_date = parse_date_val(data['invoice_date'], sale.invoice_date)
+            sale.outstanding_amount = max(Decimal('0'), sale.total_amount - sale.paid_amount)
+            if 'payment_status' in data:
+                sale.payment_status = str(data['payment_status'])
+            elif sale.outstanding_amount == 0 and sale.total_amount > 0:
+                sale.payment_status = 'paid'
+            elif sale.paid_amount > 0:
+                sale.payment_status = 'partial'
+            else:
+                sale.payment_status = 'pending'
 
-        sale.outstanding_amount = max(Decimal('0'), sale.total_amount - sale.paid_amount)
-        if 'payment_status' in data:
-            sale.payment_status = str(data['payment_status'])
-        elif sale.outstanding_amount == 0 and sale.total_amount > 0:
-            sale.payment_status = 'paid'
-        elif sale.paid_amount > 0:
-            sale.payment_status = 'partial'
-        else:
-            sale.payment_status = 'pending'
+            sale.save()
+            return Response({'status': True, 'data': sale_to_dict(sale)}, status=status.HTTP_200_OK)
 
-        sale.save()
-        return JsonResponse({'success': True, 'data': sale_to_dict(sale)})
-
-    if request.method == 'DELETE':
         sale.delete()
-        return JsonResponse({'success': True, 'message': 'Sale deleted'})
+        return Response({'status': True, 'message': 'Sale deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

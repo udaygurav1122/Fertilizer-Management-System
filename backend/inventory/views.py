@@ -1,7 +1,17 @@
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.db.models import Q
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_json_body, serialize_value, to_int
+from api_helpers import (
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    serialize_value,
+    server_error_response,
+    to_int,
+)
 from products.models import Product
 from .models import InventoryItem
 
@@ -10,10 +20,10 @@ def inventory_to_dict(item):
     return {
         'id': item.id,
         'product_id': item.product_id,
-        'product_name': item.product.name,
-        'product_code': item.product.code,
-        'category': item.product.category,
-        'unit': item.product.unit,
+        'product_name': item.product.name if item.product else None,
+        'product_code': item.product.code if item.product else None,
+        'category': item.product.category if item.product else None,
+        'unit': item.product.unit if item.product else None,
         'available_stock': item.available_stock,
         'min_stock': item.min_stock,
         'status': item.status,
@@ -21,25 +31,32 @@ def inventory_to_dict(item):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def inventory_list_create(request):
-    """List or create/update inventory items without serializers."""
-    if request.method == 'GET':
-        qs = InventoryItem.objects.select_related('product').all()
-        status_val = request.GET.get('status', '').strip()
-        if status_val:
-            qs = qs.filter(status=status_val)
-        return JsonResponse({'success': True, 'data': [inventory_to_dict(i) for i in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = InventoryItem.objects.select_related('product').all()
+            search = (request.GET.get('search') or '').strip()
+            status_filter = (request.GET.get('status') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(
+                    Q(product__name__icontains=search)
+                    | Q(product__code__icontains=search)
+                    | Q(product__category__icontains=search)
+                )
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(status=status_filter)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, inventory_to_dict)
+
+        data = get_request_data(request)
         product_id = data.get('product_id') or data.get('product')
         product = Product.objects.filter(pk=product_id).first()
         if not product:
-            return not_found('Product')
+            return not_found_response('Product')
 
         item, created = InventoryItem.objects.get_or_create(product=product)
         if 'available_stock' in data:
@@ -48,42 +65,44 @@ def inventory_list_create(request):
             product.save(update_fields=['stock', 'updated_at'])
         if 'min_stock' in data:
             item.min_stock = to_int(data['min_stock'], item.min_stock)
+
         item.update_status()
         item.save()
+        return Response(
+            {'status': True, 'data': inventory_to_dict(item)},
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
 
-        return JsonResponse({'success': True, 'data': inventory_to_dict(item)}, status=201 if created else 200)
+    except Exception as e:
+        return server_error_response(e)
 
-    return method_not_allowed(['GET', 'POST'])
 
-
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def inventory_detail(request, pk):
-    """Retrieve, update, or delete an inventory item by ID."""
-    item = InventoryItem.objects.select_related('product').filter(pk=pk).first()
-    if not item:
-        return not_found('InventoryItem')
+    try:
+        item = InventoryItem.objects.select_related('product').filter(pk=pk).first()
+        if not item:
+            return not_found_response('InventoryItem')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': inventory_to_dict(item)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': inventory_to_dict(item)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            if 'available_stock' in data:
+                item.available_stock = to_int(data['available_stock'], item.available_stock)
+                item.product.stock = item.available_stock
+                item.product.save(update_fields=['stock', 'updated_at'])
+            if 'min_stock' in data:
+                item.min_stock = to_int(data['min_stock'], item.min_stock)
 
-        if 'available_stock' in data:
-            item.available_stock = to_int(data['available_stock'], item.available_stock)
-            item.product.stock = item.available_stock
-            item.product.save(update_fields=['stock', 'updated_at'])
-        if 'min_stock' in data:
-            item.min_stock = to_int(data['min_stock'], item.min_stock)
+            item.update_status()
+            item.save()
+            return Response({'status': True, 'data': inventory_to_dict(item)}, status=status.HTTP_200_OK)
 
-        item.update_status()
-        item.save()
-        return JsonResponse({'success': True, 'data': inventory_to_dict(item)})
-
-    if request.method == 'DELETE':
         item.delete()
-        return JsonResponse({'success': True, 'message': 'Inventory item deleted'})
+        return Response({'status': True, 'message': 'Inventory item deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

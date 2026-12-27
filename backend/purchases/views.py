@@ -1,10 +1,25 @@
 from decimal import Decimal
 from django.db import transaction
-from django.http import JsonResponse
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_date_val, parse_json_body, serialize_value, to_decimal, to_int
+from api_helpers import (
+    error_response,
+    format_date_ddmmyyyy,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    parse_date_val,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+    to_int,
+)
 from inventory.models import InventoryItem
 from products.models import Product
 from suppliers.models import Supplier
@@ -17,8 +32,8 @@ def purchase_to_dict(purchase):
         'id': purchase.id,
         'purchase_number': purchase.purchase_number,
         'supplier_id': purchase.supplier_id,
-        'supplier_name': purchase.supplier.name,
-        'purchase_date': serialize_value(purchase.purchase_date),
+        'supplier_name': purchase.supplier.name if purchase.supplier else None,
+        'purchase_date': format_date_ddmmyyyy(purchase.purchase_date),
         'total_amount': serialize_value(purchase.total_amount),
         'paid_amount': serialize_value(purchase.paid_amount),
         'outstanding_amount': serialize_value(purchase.outstanding_amount),
@@ -28,7 +43,7 @@ def purchase_to_dict(purchase):
             {
                 'id': item.id,
                 'product_id': item.product_id,
-                'product_name': item.product.name,
+                'product_name': item.product.name if item.product else None,
                 'batch_number': item.batch_number,
                 'quantity': item.quantity,
                 'purchase_price': serialize_value(item.purchase_price),
@@ -43,29 +58,41 @@ def purchase_to_dict(purchase):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def purchase_list_create(request):
-    """List or create supplier purchases without serializers."""
-    if request.method == 'GET':
-        qs = Purchase.objects.select_related('supplier').prefetch_related('items__product').all()
-        status_val = request.GET.get('payment_status', '').strip()
-        if status_val:
-            qs = qs.filter(payment_status=status_val)
-        return JsonResponse({'success': True, 'data': [purchase_to_dict(p) for p in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = (
+                Purchase.objects.annotate(purchase_date_str=Cast('purchase_date', CharField()))
+                .select_related('supplier')
+                .prefetch_related('items__product')
+                .all()
+            )
+            search = (request.GET.get('search') or '').strip()
+            status_filter = (request.GET.get('payment_status') or request.GET.get('status') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(
+                    Q(purchase_number__icontains=search)
+                    | Q(supplier__name__icontains=search)
+                    | Q(purchase_date_str__icontains=search)
+                )
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(payment_status=status_filter)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, purchase_to_dict)
+
+        data = get_request_data(request)
         supplier_id = data.get('supplier_id') or data.get('supplier')
         supplier = Supplier.objects.filter(pk=supplier_id).first()
         if not supplier:
-            return not_found('Supplier')
+            return not_found_response('Supplier')
 
         purchase_number = str(data.get('purchase_number', '')).strip() or f"PO-{Purchase.objects.count() + 1:03d}"
         if Purchase.objects.filter(purchase_number=purchase_number).exists():
-            return JsonResponse({'success': False, 'message': f'Purchase {purchase_number} already exists'}, status=400)
+            return error_response(f'Purchase {purchase_number} already exists')
 
         items_data = data.get('items') or []
         p_date = parse_date_val(data.get('purchase_date'), timezone.localdate())
@@ -147,50 +174,49 @@ def purchase_list_create(request):
                 supplier=supplier,
             )
 
-        return JsonResponse({'success': True, 'data': purchase_to_dict(purchase)}, status=201)
+        return Response({'status': True, 'data': purchase_to_dict(purchase)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def purchase_detail(request, pk):
-    """Retrieve, update, or delete a purchase by ID."""
-    purchase = Purchase.objects.select_related('supplier').prefetch_related('items__product').filter(pk=pk).first()
-    if not purchase:
-        return not_found('Purchase')
+    try:
+        purchase = Purchase.objects.select_related('supplier').prefetch_related('items__product').filter(pk=pk).first()
+        if not purchase:
+            return not_found_response('Purchase')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': purchase_to_dict(purchase)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': purchase_to_dict(purchase)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            if 'paid_amount' in data:
+                purchase.paid_amount = to_decimal(data['paid_amount'], purchase.paid_amount)
+            if 'total_amount' in data:
+                purchase.total_amount = to_decimal(data['total_amount'], purchase.total_amount)
+            if 'notes' in data:
+                purchase.notes = str(data['notes'] or '')
+            if 'purchase_date' in data:
+                purchase.purchase_date = parse_date_val(data['purchase_date'], purchase.purchase_date)
 
-        if 'paid_amount' in data:
-            purchase.paid_amount = to_decimal(data['paid_amount'], purchase.paid_amount)
-        if 'total_amount' in data:
-            purchase.total_amount = to_decimal(data['total_amount'], purchase.total_amount)
-        if 'notes' in data:
-            purchase.notes = str(data['notes'] or '')
-        if 'purchase_date' in data:
-            purchase.purchase_date = parse_date_val(data['purchase_date'], purchase.purchase_date)
+            purchase.outstanding_amount = max(Decimal('0'), purchase.total_amount - purchase.paid_amount)
+            if 'payment_status' in data:
+                purchase.payment_status = str(data['payment_status'])
+            elif purchase.outstanding_amount == 0 and purchase.total_amount > 0:
+                purchase.payment_status = 'paid'
+            elif purchase.paid_amount > 0:
+                purchase.payment_status = 'partial'
+            else:
+                purchase.payment_status = 'pending'
 
-        purchase.outstanding_amount = max(Decimal('0'), purchase.total_amount - purchase.paid_amount)
-        if 'payment_status' in data:
-            purchase.payment_status = str(data['payment_status'])
-        elif purchase.outstanding_amount == 0 and purchase.total_amount > 0:
-            purchase.payment_status = 'paid'
-        elif purchase.paid_amount > 0:
-            purchase.payment_status = 'partial'
-        else:
-            purchase.payment_status = 'pending'
+            purchase.save()
+            return Response({'status': True, 'data': purchase_to_dict(purchase)}, status=status.HTTP_200_OK)
 
-        purchase.save()
-        return JsonResponse({'success': True, 'data': purchase_to_dict(purchase)})
-
-    if request.method == 'DELETE':
         purchase.delete()
-        return JsonResponse({'success': True, 'message': 'Purchase deleted'})
+        return Response({'status': True, 'message': 'Purchase deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

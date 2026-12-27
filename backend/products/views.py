@@ -1,8 +1,21 @@
 from django.db.models import Q
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_date_val, parse_json_body, serialize_value, to_decimal, to_int
+from api_helpers import (
+    error_response,
+    format_date_ddmmyyyy,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    parse_date_val,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+    to_int,
+)
 from inventory.models import InventoryItem
 from .models import Product
 
@@ -23,8 +36,8 @@ def product_to_dict(product):
         'min_stock_level': product.min_stock_level,
         'stock': product.stock,
         'batch_number': product.batch_number,
-        'mfg_date': serialize_value(product.mfg_date),
-        'exp_date': serialize_value(product.exp_date),
+        'mfg_date': format_date_ddmmyyyy(product.mfg_date),
+        'exp_date': format_date_ddmmyyyy(product.exp_date),
         'status': product.status,
         'created_at': serialize_value(product.created_at),
         'updated_at': serialize_value(product.updated_at),
@@ -42,36 +55,39 @@ def _sync_inventory(product):
     inv.save()
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def product_list_create(request):
-    """List or create fertilizer products without serializers."""
-    if request.method == 'GET':
-        qs = Product.objects.all()
-        search = request.GET.get('search', '').strip()
-        category = request.GET.get('category', '').strip()
-        status_val = request.GET.get('status', '').strip()
+    try:
+        if request.method == 'GET':
+            queryset = Product.objects.all()
+            search = (request.GET.get('search') or '').strip()
+            category = (request.GET.get('category') or '').strip()
+            status_filter = (request.GET.get('status') or '').strip()
 
-        if search:
-            qs = qs.filter(Q(name__icontains=search) | Q(code__icontains=search) | Q(brand__icontains=search))
-        if category:
-            qs = qs.filter(category__iexact=category)
-        if status_val:
-            qs = qs.filter(status=status_val)
+            if search:
+                queryset = queryset.filter(
+                    Q(name__icontains=search)
+                    | Q(code__icontains=search)
+                    | Q(brand__icontains=search)
+                    | Q(batch_number__icontains=search)
+                )
+            if category and category.lower() != 'all':
+                queryset = queryset.filter(category__iexact=category)
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(status=status_filter)
 
-        return JsonResponse({'success': True, 'data': [product_to_dict(p) for p in qs]})
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, product_to_dict)
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
-
+        data = get_request_data(request)
         name = str(data.get('name', '')).strip()
         code = str(data.get('code', '')).strip()
         if not name or not code:
-            return JsonResponse({'success': False, 'message': 'name and code are required'}, status=400)
+            return error_response('name and code are required')
 
         if Product.objects.filter(code=code).exists():
-            return JsonResponse({'success': False, 'message': f'Product code {code} already exists'}, status=400)
+            return error_response(f'Product code {code} already exists')
 
         product = Product.objects.create(
             name=name,
@@ -92,49 +108,48 @@ def product_list_create(request):
             status=str(data.get('status', 'active')) or 'active',
         )
         _sync_inventory(product)
-        return JsonResponse({'success': True, 'data': product_to_dict(product)}, status=201)
+        return Response({'status': True, 'data': product_to_dict(product)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def product_detail(request, pk):
-    """Retrieve, update, or delete a product by ID."""
-    product = Product.objects.filter(pk=pk).first()
-    if not product:
-        return not_found('Product')
+    try:
+        product = Product.objects.filter(pk=pk).first()
+        if not product:
+            return not_found_response('Product')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': product_to_dict(product)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': product_to_dict(product)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            for field in ['name', 'code', 'category', 'fertilizer_type', 'brand', 'grade', 'unit', 'batch_number', 'status']:
+                if field in data:
+                    setattr(product, field, str(data[field] or ''))
 
-        for field in ['name', 'code', 'category', 'fertilizer_type', 'brand', 'grade', 'unit', 'batch_number', 'status']:
-            if field in data:
-                setattr(product, field, str(data[field] or ''))
+            for dec_field in ['purchase_price', 'selling_price', 'gst_rate']:
+                if dec_field in data:
+                    setattr(product, dec_field, to_decimal(data[dec_field]))
 
-        for dec_field in ['purchase_price', 'selling_price', 'gst_rate']:
-            if dec_field in data:
-                setattr(product, dec_field, to_decimal(data[dec_field]))
+            if 'min_stock_level' in data:
+                product.min_stock_level = to_int(data['min_stock_level'], product.min_stock_level)
+            if 'stock' in data:
+                product.stock = to_int(data['stock'], product.stock)
+            if 'mfg_date' in data:
+                product.mfg_date = parse_date_val(data['mfg_date'])
+            if 'exp_date' in data:
+                product.exp_date = parse_date_val(data['exp_date'])
 
-        if 'min_stock_level' in data:
-            product.min_stock_level = to_int(data['min_stock_level'], product.min_stock_level)
-        if 'stock' in data:
-            product.stock = to_int(data['stock'], product.stock)
-        if 'mfg_date' in data:
-            product.mfg_date = parse_date_val(data['mfg_date'])
-        if 'exp_date' in data:
-            product.exp_date = parse_date_val(data['exp_date'])
+            product.save()
+            _sync_inventory(product)
+            return Response({'status': True, 'data': product_to_dict(product)}, status=status.HTTP_200_OK)
 
-        product.save()
-        _sync_inventory(product)
-        return JsonResponse({'success': True, 'data': product_to_dict(product)})
-
-    if request.method == 'DELETE':
         product.delete()
-        return JsonResponse({'success': True, 'message': 'Product deleted'})
+        return Response({'status': True, 'message': 'Product deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

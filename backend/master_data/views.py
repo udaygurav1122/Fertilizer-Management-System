@@ -1,7 +1,18 @@
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from django.db.models import Q
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_json_body, serialize_value, to_int
+from api_helpers import (
+    error_response,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    serialize_value,
+    server_error_response,
+    to_int,
+)
 from .models import MasterDataEntry
 
 
@@ -17,28 +28,31 @@ def master_data_to_dict(entry):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def master_data_list_create(request):
-    """List or create master data lookup entries without serializers."""
-    if request.method == 'GET':
-        qs = MasterDataEntry.objects.all()
-        section = request.GET.get('section', '').strip()
-        if section:
-            qs = qs.filter(section=section)
-        return JsonResponse({'success': True, 'data': [master_data_to_dict(e) for e in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = MasterDataEntry.objects.all()
+            search = (request.GET.get('search') or '').strip()
+            section = (request.GET.get('section') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(Q(value__icontains=search) | Q(section__icontains=search))
+            if section and section.lower() != 'all':
+                queryset = queryset.filter(section=section)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, master_data_to_dict, default_page_size=50)
+
+        data = get_request_data(request)
         section = str(data.get('section', '')).strip()
         value = str(data.get('value', '')).strip()
         if not section or not value:
-            return JsonResponse({'success': False, 'message': 'section and value are required'}, status=400)
+            return error_response('section and value are required')
 
         if MasterDataEntry.objects.filter(section=section, value=value).exists():
-            return JsonResponse({'success': False, 'message': f'{value} already exists in {section}'}, status=400)
+            return error_response(f'{value} already exists in {section}')
 
         entry = MasterDataEntry.objects.create(
             section=section,
@@ -46,40 +60,39 @@ def master_data_list_create(request):
             is_active=bool(data.get('is_active', True)),
             sort_order=to_int(data.get('sort_order', 0)),
         )
-        return JsonResponse({'success': True, 'data': master_data_to_dict(entry)}, status=201)
+        return Response({'status': True, 'data': master_data_to_dict(entry)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def master_data_detail(request, pk):
-    """Retrieve, update, or delete a master data entry by ID."""
-    entry = MasterDataEntry.objects.filter(pk=pk).first()
-    if not entry:
-        return not_found('MasterDataEntry')
+    try:
+        entry = MasterDataEntry.objects.filter(pk=pk).first()
+        if not entry:
+            return not_found_response('MasterDataEntry')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': master_data_to_dict(entry)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': master_data_to_dict(entry)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            if 'section' in data:
+                entry.section = str(data['section'] or '')
+            if 'value' in data:
+                entry.value = str(data['value'] or '')
+            if 'is_active' in data:
+                entry.is_active = bool(data['is_active'])
+            if 'sort_order' in data:
+                entry.sort_order = to_int(data['sort_order'], entry.sort_order)
 
-        if 'section' in data:
-            entry.section = str(data['section'] or '')
-        if 'value' in data:
-            entry.value = str(data['value'] or '')
-        if 'is_active' in data:
-            entry.is_active = bool(data['is_active'])
-        if 'sort_order' in data:
-            entry.sort_order = to_int(data['sort_order'], entry.sort_order)
+            entry.save()
+            return Response({'status': True, 'data': master_data_to_dict(entry)}, status=status.HTTP_200_OK)
 
-        entry.save()
-        return JsonResponse({'success': True, 'data': master_data_to_dict(entry)})
-
-    if request.method == 'DELETE':
         entry.delete()
-        return JsonResponse({'success': True, 'message': 'Master data entry deleted'})
+        return Response({'status': True, 'message': 'Master data entry deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

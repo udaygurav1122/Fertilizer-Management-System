@@ -1,8 +1,22 @@
-from django.http import JsonResponse
+from django.db.models import CharField, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_date_val, parse_json_body, serialize_value, to_decimal
+from api_helpers import (
+    error_response,
+    format_date_ddmmyyyy,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    parse_date_val,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+)
 from customers.models import Customer
 from suppliers.models import Supplier
 from .models import Transaction
@@ -11,7 +25,7 @@ from .models import Transaction
 def transaction_to_dict(tx):
     return {
         'id': tx.id,
-        'date': serialize_value(tx.date),
+        'date': format_date_ddmmyyyy(tx.date),
         'type': tx.type,
         'description': tx.description,
         'amount': serialize_value(tx.amount),
@@ -25,24 +39,37 @@ def transaction_to_dict(tx):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def transaction_list_create(request):
-    """List or create ledger transactions without serializers."""
-    if request.method == 'GET':
-        qs = Transaction.objects.select_related('customer', 'supplier').all()
-        tx_type = request.GET.get('type', '').strip()
-        if tx_type:
-            qs = qs.filter(type=tx_type)
-        return JsonResponse({'success': True, 'data': [transaction_to_dict(t) for t in qs]})
+    try:
+        if request.method == 'GET':
+            queryset = (
+                Transaction.objects.annotate(date_str=Cast('date', CharField()))
+                .select_related('customer', 'supplier')
+                .all()
+            )
+            search = (request.GET.get('search') or '').strip()
+            tx_type = (request.GET.get('type') or '').strip()
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
+            if search:
+                queryset = queryset.filter(
+                    Q(description__icontains=search)
+                    | Q(reference__icontains=search)
+                    | Q(customer__name__icontains=search)
+                    | Q(supplier__name__icontains=search)
+                    | Q(date_str__icontains=search)
+                )
+            if tx_type and tx_type.lower() != 'all':
+                queryset = queryset.filter(type=tx_type)
 
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, transaction_to_dict)
+
+        data = get_request_data(request)
         tx_type = str(data.get('type', '')).strip()
         if not tx_type:
-            return JsonResponse({'success': False, 'message': 'Transaction type is required'}, status=400)
+            return error_response('Transaction type is required')
 
         customer = Customer.objects.filter(pk=data.get('customer_id')).first() if data.get('customer_id') else None
         supplier = Supplier.objects.filter(pk=data.get('supplier_id')).first() if data.get('supplier_id') else None
@@ -57,23 +84,25 @@ def transaction_list_create(request):
             customer=customer,
             supplier=supplier,
         )
-        return JsonResponse({'success': True, 'data': transaction_to_dict(tx)}, status=201)
+        return Response({'status': True, 'data': transaction_to_dict(tx)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def transaction_detail(request, pk):
-    """Retrieve or delete a transaction by ID."""
-    tx = Transaction.objects.select_related('customer', 'supplier').filter(pk=pk).first()
-    if not tx:
-        return not_found('Transaction')
+    try:
+        tx = Transaction.objects.select_related('customer', 'supplier').filter(pk=pk).first()
+        if not tx:
+            return not_found_response('Transaction')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': transaction_to_dict(tx)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': transaction_to_dict(tx)}, status=status.HTTP_200_OK)
 
-    if request.method == 'DELETE':
         tx.delete()
-        return JsonResponse({'success': True, 'message': 'Transaction deleted'})
+        return Response({'status': True, 'message': 'Transaction deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)

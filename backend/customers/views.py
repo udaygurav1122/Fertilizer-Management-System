@@ -1,8 +1,18 @@
 from django.db.models import Q
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 
-from api_helpers import method_not_allowed, not_found, parse_json_body, serialize_value, to_decimal
+from api_helpers import (
+    error_response,
+    get_request_data,
+    not_found_response,
+    paginated_response,
+    serialize_value,
+    server_error_response,
+    to_decimal,
+)
 from .models import Customer
 
 
@@ -29,41 +39,41 @@ def customer_to_dict(customer):
     }
 
 
-@csrf_exempt
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
 def customer_list_create(request):
-    """List or create customers without serializers."""
-    if request.method == 'GET':
-        qs = Customer.objects.all()
-        search = request.GET.get('search', '').strip()
-        status_val = request.GET.get('status', '').strip()
+    try:
+        if request.method == 'GET':
+            queryset = Customer.objects.all()
+            search = (request.GET.get('search') or '').strip()
+            status_filter = (request.GET.get('status') or '').strip()
 
-        if search:
-            qs = qs.filter(
-                Q(name__icontains=search)
-                | Q(customer_id__icontains=search)
-                | Q(mobile__icontains=search)
-                | Q(village__icontains=search)
-            )
-        if status_val:
-            qs = qs.filter(status=status_val)
+            if search:
+                queryset = queryset.filter(
+                    Q(name__icontains=search)
+                    | Q(customer_id__icontains=search)
+                    | Q(mobile__icontains=search)
+                    | Q(village__icontains=search)
+                    | Q(taluk__icontains=search)
+                    | Q(district__icontains=search)
+                )
+            if status_filter and status_filter.lower() != 'all':
+                queryset = queryset.filter(status=status_filter)
 
-        return JsonResponse({'success': True, 'data': [customer_to_dict(c) for c in qs]})
+            queryset = queryset.order_by('-id')
+            return paginated_response(request, queryset, customer_to_dict)
 
-    if request.method == 'POST':
-        data, err = parse_json_body(request)
-        if err:
-            return err
-
+        data = get_request_data(request)
         name = str(data.get('name', '')).strip()
         if not name:
-            return JsonResponse({'success': False, 'message': 'Customer name is required'}, status=400)
+            return error_response('Customer name is required')
 
         customer_id = str(data.get('customer_id', '')).strip()
         if not customer_id:
             customer_id = f"CUS-{Customer.objects.count() + 1:03d}"
 
         if Customer.objects.filter(customer_id=customer_id).exists():
-            return JsonResponse({'success': False, 'message': f'Customer ID {customer_id} already exists'}, status=400)
+            return error_response(f'Customer ID {customer_id} already exists')
 
         customer = Customer.objects.create(
             customer_id=customer_id,
@@ -82,39 +92,38 @@ def customer_list_create(request):
             outstanding=to_decimal(data.get('outstanding', 0)),
             overdue=to_decimal(data.get('overdue', 0)),
         )
-        return JsonResponse({'success': True, 'data': customer_to_dict(customer)}, status=201)
+        return Response({'status': True, 'data': customer_to_dict(customer)}, status=status.HTTP_201_CREATED)
 
-    return method_not_allowed(['GET', 'POST'])
+    except Exception as e:
+        return server_error_response(e)
 
 
-@csrf_exempt
+@api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
+@permission_classes([IsAuthenticated])
 def customer_detail(request, pk):
-    """Retrieve, update, or delete a customer by ID."""
-    customer = Customer.objects.filter(pk=pk).first()
-    if not customer:
-        return not_found('Customer')
+    try:
+        customer = Customer.objects.filter(pk=pk).first()
+        if not customer:
+            return not_found_response('Customer')
 
-    if request.method == 'GET':
-        return JsonResponse({'success': True, 'data': customer_to_dict(customer)})
+        if request.method == 'GET':
+            return Response({'status': True, 'data': customer_to_dict(customer)}, status=status.HTTP_200_OK)
 
-    if request.method in ('PUT', 'PATCH'):
-        data, err = parse_json_body(request)
-        if err:
-            return err
+        if request.method in ('PUT', 'PATCH'):
+            data = get_request_data(request)
+            for field in ['customer_id', 'name', 'mobile', 'email', 'address', 'village', 'taluk', 'district', 'customer_type', 'status']:
+                if field in data:
+                    setattr(customer, field, str(data[field] or ''))
 
-        for field in ['customer_id', 'name', 'mobile', 'email', 'address', 'village', 'taluk', 'district', 'customer_type', 'status']:
-            if field in data:
-                setattr(customer, field, str(data[field] or ''))
+            for dec_field in ['credit_limit', 'total_purchases', 'total_paid', 'outstanding', 'overdue']:
+                if dec_field in data:
+                    setattr(customer, dec_field, to_decimal(data[dec_field]))
 
-        for dec_field in ['credit_limit', 'total_purchases', 'total_paid', 'outstanding', 'overdue']:
-            if dec_field in data:
-                setattr(customer, dec_field, to_decimal(data[dec_field]))
+            customer.save()
+            return Response({'status': True, 'data': customer_to_dict(customer)}, status=status.HTTP_200_OK)
 
-        customer.save()
-        return JsonResponse({'success': True, 'data': customer_to_dict(customer)})
-
-    if request.method == 'DELETE':
         customer.delete()
-        return JsonResponse({'success': True, 'message': 'Customer deleted'})
+        return Response({'status': True, 'message': 'Customer deleted'}, status=status.HTTP_200_OK)
 
-    return method_not_allowed(['GET', 'PUT', 'PATCH', 'DELETE'])
+    except Exception as e:
+        return server_error_response(e)
