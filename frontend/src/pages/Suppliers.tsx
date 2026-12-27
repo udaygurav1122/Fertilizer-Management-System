@@ -1,42 +1,85 @@
-import React, { useState } from 'react';
-import { mockSuppliers, formatCurrency } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency } from '../data/mockData';
+import { api } from '../services/api';
+import type { Supplier } from '../types';
 
-const AddSupplierModal = ({ onClose }: { onClose: () => void }) => (
-  <div className="modal-overlay" onClick={onClose}>
-    <div className="modal modal-md" onClick={e => e.stopPropagation()}>
-      <div className="modal-header">
-        <h3>Add New Supplier</h3>
-        <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
-      </div>
-      <div className="modal-body">
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Supplier Name *</label><input className="form-input" placeholder="Company name" /></div>
-          <div className="form-group"><label className="form-label">Contact Person</label><input className="form-input" placeholder="Full name" /></div>
+const AddSupplierModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) => {
+  const [name, setName] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [gstNumber, setGstNumber] = useState('');
+  const [supplierType, setSupplierType] = useState('Manufacturer');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      toast.error('Supplier Name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createSupplier({
+        name: name.trim(),
+        contact_person: contactPerson.trim(),
+        mobile: mobile.trim(),
+        email: email.trim(),
+        address: address.trim(),
+        gst_number: gstNumber.trim(),
+        supplier_type: supplierType,
+      });
+      toast.success('Supplier saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save supplier');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal modal-md" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Add New Supplier</h3>
+          <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Mobile</label><input className="form-input" placeholder="10-digit mobile" /></div>
-          <div className="form-group"><label className="form-label">Email</label><input className="form-input" placeholder="email@example.com" /></div>
-        </div>
-        <div className="form-group"><label className="form-label">Address</label><textarea className="form-textarea" placeholder="Full address" rows={2} /></div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">GST Number</label><input className="form-input" placeholder="GSTIN" /></div>
-          <div className="form-group"><label className="form-label">Supplier Type</label>
-            <select className="form-select"><option>Manufacturer</option><option>Distributor</option><option>Wholesaler</option></select>
+        <div className="modal-body">
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Supplier Name *</label><input className="form-input" value={name} onChange={e => setName(e.target.value)} placeholder="Company name" /></div>
+            <div className="form-group"><label className="form-label">Contact Person</label><input className="form-input" value={contactPerson} onChange={e => setContactPerson(e.target.value)} placeholder="Full name" /></div>
+          </div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Mobile</label><input className="form-input" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="10-digit mobile" /></div>
+            <div className="form-group"><label className="form-label">Email</label><input className="form-input" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@example.com" /></div>
+          </div>
+          <div className="form-group"><label className="form-label">Address</label><textarea className="form-textarea" value={address} onChange={e => setAddress(e.target.value)} placeholder="Full address" rows={2} /></div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">GST Number</label><input className="form-input" value={gstNumber} onChange={e => setGstNumber(e.target.value)} placeholder="GSTIN" /></div>
+            <div className="form-group"><label className="form-label">Supplier Type</label>
+              <select className="form-select" value={supplierType} onChange={e => setSupplierType(e.target.value)}><option>Manufacturer</option><option>Distributor</option><option>Wholesaler</option></select>
+            </div>
           </div>
         </div>
-      </div>
-      <div className="modal-footer">
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={onClose}>Save Supplier</button>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving...' : 'Save Supplier'}
+          </button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 const supplierColors = ['avatar-emerald', 'avatar-blue', 'avatar-amber', 'avatar-purple'];
 
 const Suppliers: React.FC = () => {
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterType, setFilterType] = useState('All');
@@ -44,11 +87,24 @@ const Suppliers: React.FC = () => {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const types = ['All', 'Manufacturer', 'Distributor', 'Wholesaler'];
-  const totalPurchases = mockSuppliers.reduce((a, s) => a + s.total_purchases, 0);
-  const totalOutstanding = mockSuppliers.reduce((a, s) => a + s.outstanding, 0);
+  const loadSuppliers = useCallback(async () => {
+    try {
+      const list = await api.getSuppliers();
+      setSuppliers(list);
+    } catch (err) {
+      console.error('Failed to load suppliers:', err);
+    }
+  }, []);
 
-  const filtered = mockSuppliers.filter(s =>
+  useEffect(() => {
+    loadSuppliers();
+  }, [loadSuppliers]);
+
+  const types = ['All', 'Manufacturer', 'Distributor', 'Wholesaler'];
+  const totalPurchases = suppliers.reduce((a, s) => a + s.total_purchases, 0);
+  const totalOutstanding = suppliers.reduce((a, s) => a + s.outstanding, 0);
+
+  const filtered = suppliers.filter(s =>
     (filterStatus === 'All' || s.status === filterStatus.toLowerCase()) &&
     (filterType === 'All' || s.supplier_type === filterType) &&
     (s.name.toLowerCase().includes(search.toLowerCase()) || s.contact_person.toLowerCase().includes(search.toLowerCase()))
@@ -112,8 +168,8 @@ const Suppliers: React.FC = () => {
       {/* Stats */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Suppliers', value: mockSuppliers.length, icon: 'truck', color: 'emerald' },
-          { label: 'Active Suppliers', value: mockSuppliers.filter(s => s.status === 'active').length, icon: 'ok', color: 'blue' },
+          { label: 'Total Suppliers', value: suppliers.length, icon: 'truck', color: 'emerald' },
+          { label: 'Active Suppliers', value: suppliers.filter(s => s.status === 'active').length, icon: 'ok', color: 'blue' },
           { label: 'Total Purchases', value: formatCurrency(totalPurchases), icon: 'cart', color: 'purple' },
           { label: 'Outstanding to Pay', value: formatCurrency(totalOutstanding), icon: 'time', color: 'amber' },
         ].map(s => (
@@ -211,7 +267,7 @@ const Suppliers: React.FC = () => {
           </div>
         </div>
       </div>
-      {showAdd && <AddSupplierModal onClose={() => setShowAdd(false)} />}
+      {showAdd && <AddSupplierModal onClose={() => setShowAdd(false)} onSaved={loadSuppliers} />}
     </div>
   );
 };

@@ -1,60 +1,146 @@
-import React, { useState } from 'react';
-import { mockPayments, mockCustomers, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 
-const RecordPaymentModal = ({ onClose }: { onClose: () => void }) => (
-  <div className="modal-overlay" onClick={onClose}>
-    <div className="modal modal-md" onClick={e => e.stopPropagation()}>
-      <div className="modal-header">
-        <h3>Record Payment</h3>
-        <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
-      </div>
-      <div className="modal-body">
-        <div className="form-group"><label className="form-label">Customer *</label>
-          <select className="form-select"><option value="">Select Customer...</option>{mockCustomers.map(c => <option key={c.id}>{c.name} — Outstanding: {formatCurrency(c.outstanding)}</option>)}</select>
+const RecordPaymentModal = ({
+  customers,
+  sales,
+  onClose,
+  onSaved,
+}: {
+  customers: any[];
+  sales: any[];
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const [customerId, setCustomerId] = useState('');
+  const [invoiceId, setInvoiceId] = useState('');
+  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0]);
+  const [amount, setAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [transactionRef, setTransactionRef] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!customerId) {
+      toast.error('Please select a customer');
+      return;
+    }
+    if (!amount || Number(amount) <= 0) {
+      toast.error('Please enter a valid payment amount');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createPayment({
+        customer_id: Number(customerId),
+        invoice_id: invoiceId ? Number(invoiceId) : null,
+        payment_date: paymentDate,
+        amount: Number(amount),
+        payment_method: paymentMethod,
+        transaction_ref: transactionRef.trim(),
+        notes: notes.trim(),
+      });
+      toast.success('Payment saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save payment');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal modal-md" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Record Payment</h3>
+          <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
-        <div className="form-group"><label className="form-label">Related Invoice (Optional)</label>
-          <select className="form-select"><option value="">Select Invoice...</option><option>INV-1025 — Rs. 25,000</option><option>INV-1023 — Rs. 85,000</option><option>INV-1021 — Rs. 35,000</option></select>
-        </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Payment Date *</label><input className="form-input" type="date" defaultValue={new Date().toISOString().split('T')[0]} /></div>
-          <div className="form-group"><label className="form-label">Amount (Rs.) *</label><input className="form-input" type="number" placeholder="0" /></div>
-        </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Payment Method *</label>
-            <select className="form-select"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option><option>Cheque</option></select>
+        <div className="modal-body">
+          <div className="form-group"><label className="form-label">Customer *</label>
+            <select className="form-select" value={customerId} onChange={e => setCustomerId(e.target.value)}>
+              <option value="">Select Customer...</option>
+              {customers.map(c => <option key={c.id} value={c.id}>{c.name} — Outstanding: {formatCurrency(c.outstanding)}</option>)}
+            </select>
           </div>
-          <div className="form-group"><label className="form-label">Transaction Reference</label><input className="form-input" placeholder="UPI ID / Cheque No / NEFT Ref" /></div>
+          <div className="form-group"><label className="form-label">Related Invoice (Optional)</label>
+            <select className="form-select" value={invoiceId} onChange={e => setInvoiceId(e.target.value)}>
+              <option value="">Select Invoice...</option>
+              {sales.filter(s => s.payment_status !== 'paid').map(s => (
+                <option key={s.id} value={s.id}>{s.invoice_number} — {formatCurrency(s.total_amount)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Payment Date *</label><input className="form-input" type="date" value={paymentDate} onChange={e => setPaymentDate(e.target.value)} /></div>
+            <div className="form-group"><label className="form-label">Amount (Rs.) *</label><input className="form-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" /></div>
+          </div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Payment Method *</label>
+              <select className="form-select" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option><option>Cheque</option></select>
+            </div>
+            <div className="form-group"><label className="form-label">Transaction Reference</label><input className="form-input" value={transactionRef} onChange={e => setTransactionRef(e.target.value)} placeholder="UPI ID / Cheque No / NEFT Ref" /></div>
+          </div>
+          <div className="form-group"><label className="form-label">Notes</label><textarea className="form-textarea" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Optional notes about this payment" rows={2} /></div>
         </div>
-        <div className="form-group"><label className="form-label">Notes</label><textarea className="form-textarea" placeholder="Optional notes about this payment" rows={2} /></div>
-      </div>
-      <div className="modal-footer">
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={onClose}>Save Payment</button>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : 'Save Payment'}</button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Payments: React.FC = () => {
+  const [payments, setPayments] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [sales, setSales] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [filterMethod, setFilterMethod] = useState('All');
   const [showNew, setShowNew] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const methods = ['All', 'Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card'];
-  const filtered = mockPayments.filter(p =>
-    (filterMethod === 'All' || p.payment_method === filterMethod) &&
-    (p.payment_id.toLowerCase().includes(search.toLowerCase()) || p.customer.name.toLowerCase().includes(search.toLowerCase()))
-  );
+  const loadData = useCallback(async () => {
+    try {
+      const [payList, custList, saleList] = await Promise.all([
+        api.getPayments(),
+        api.getCustomers(),
+        api.getSales(),
+      ]);
+      setPayments(payList);
+      setCustomers(custList);
+      setSales(saleList);
+    } catch (err) {
+      console.error('Failed to load payments:', err);
+    }
+  }, []);
 
-  const totalCollected = mockPayments.reduce((a, p) => a + p.amount, 0);
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const methods = ['All', 'Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card'];
+  const filtered = payments.filter(p => {
+    const custName = p.customer_name || p.customer?.name || '';
+    return (
+      (filterMethod === 'All' || p.payment_method === filterMethod) &&
+      ((p.payment_id || '').toLowerCase().includes(search.toLowerCase()) || custName.toLowerCase().includes(search.toLowerCase()))
+    );
+  });
+
+  const totalCollected = payments.reduce((a, p) => a + Number(p.amount || 0), 0);
   const methodBreakdown = methods.slice(1).map(m => ({
     method: m,
-    total: mockPayments.filter(p => p.payment_method === m).reduce((a, p) => a + p.amount, 0),
-    count: mockPayments.filter(p => p.payment_method === m).length,
+    total: payments.filter(p => p.payment_method === m).reduce((a, p) => a + Number(p.amount || 0), 0),
+    count: payments.filter(p => p.payment_method === m).length,
   }));
 
   const totalCount = filtered.length;
@@ -176,10 +262,10 @@ const Payments: React.FC = () => {
                   </td>
                   <td style={{ padding: '11px 14px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className={`avatar avatar-sm ${getAvatarColor(p.customer.id)}`}>{getInitials(p.customer.name)}</div>
+                      <div className={`avatar avatar-sm ${getAvatarColor(p.customer_id || p.id)}`}>{getInitials(p.customer_name || p.customer?.name || 'C')}</div>
                       <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{p.customer.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{p.customer.mobile}</div>
+                        <div style={{ fontWeight: 600, fontSize: 13 }}>{p.customer_name || p.customer?.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{p.invoice_number || ''}</div>
                       </div>
                     </div>
                   </td>
@@ -224,7 +310,7 @@ const Payments: React.FC = () => {
         </div>
       </div>
 
-      {showNew && <RecordPaymentModal onClose={() => setShowNew(false)} />}
+      {showNew && <RecordPaymentModal customers={customers} sales={sales} onClose={() => setShowNew(false)} onSaved={loadData} />}
     </div>
   );
 };

@@ -1,19 +1,26 @@
-import React, { useState } from 'react';
-import { mockCustomers, formatCurrency, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect } from 'react';
+import { formatCurrency, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
+import type { Customer } from '../types';
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Receivables: React.FC = () => {
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const totalOutstanding = mockCustomers.reduce((a, c) => a + c.outstanding, 0);
-  const totalOverdue = mockCustomers.reduce((a, c) => a + c.overdue, 0);
+  useEffect(() => {
+    api.getCustomers().then(setCustomers).catch(err => console.error('Failed to load receivables:', err));
+  }, []);
 
-  const filtered = mockCustomers.filter(c => {
-    const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) || c.mobile.includes(search);
+  const totalOutstanding = customers.reduce((a, c) => a + Number(c.outstanding || 0), 0);
+  const totalOverdue = customers.reduce((a, c) => a + Number(c.overdue || 0), 0);
+
+  const filtered = customers.filter(c => {
+    const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) || (c.mobile || '').includes(search);
     if (filterStatus === 'overdue') return matchSearch && c.overdue > 0;
     if (filterStatus === 'due') return matchSearch && c.outstanding > 0 && c.overdue === 0;
     if (filterStatus === 'paid') return matchSearch && c.outstanding === 0;
@@ -68,7 +75,7 @@ const Receivables: React.FC = () => {
     background: 'var(--gray-50)', borderBottom: '2px solid var(--border)', whiteSpace: 'nowrap'
   };
 
-  const getStatusBadge = (c: typeof mockCustomers[0]) => {
+  const getStatusBadge = (c: Customer) => {
     if (c.outstanding === 0) return <span className="badge badge-success">✓ Paid</span>;
     if (c.overdue > 0) return <span className="badge badge-danger">⚠ Overdue</span>;
     return <span className="badge badge-warning">⏰ Due</span>;
@@ -97,7 +104,7 @@ const Receivables: React.FC = () => {
           { label: 'Total Outstanding', value: formatCurrency(totalOutstanding), icon: '💰' },
           { label: 'Total Overdue', value: formatCurrency(totalOverdue), icon: '⚠️' },
           { label: 'Due (Not Overdue)', value: formatCurrency(totalOutstanding - totalOverdue), icon: '⏰' },
-          { label: 'Customers With Dues', value: String(mockCustomers.filter(c => c.outstanding > 0).length), icon: '👥' },
+          { label: 'Customers With Dues', value: String(customers.filter(c => c.outstanding > 0).length), icon: '👥' },
         ].map(({ label, value, icon }) => (
           <div key={label}>
             <div style={{ fontSize: 22, marginBottom: 4 }}>{icon}</div>

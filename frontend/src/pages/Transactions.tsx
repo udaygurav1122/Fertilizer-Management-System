@@ -1,16 +1,29 @@
-import React, { useState } from 'react';
-import { mockTransactions, mockCustomers, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect } from 'react';
+import { formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Transactions: React.FC = () => {
+  const [transactions, setTransactions] = useState<any[]>([]);
+  const [customerList, setCustomerList] = useState<any[]>([]);
   const [selectedCustomer, setSelectedCustomer] = useState<string>('all');
   const [filterType, setFilterType] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const customers = [{ id: 'all', name: 'All Customers' }, ...mockCustomers.slice(0, 4).map(c => ({ id: String(c.id), name: c.name }))];
+  useEffect(() => {
+    Promise.all([
+      api.getTransactions().catch(() => []),
+      api.getCustomers().catch(() => []),
+    ]).then(([txList, custList]) => {
+      setTransactions(txList);
+      setCustomerList(custList);
+    });
+  }, []);
+
+  const customers = [{ id: 'all', name: 'All Customers' }, ...customerList.slice(0, 6).map(c => ({ id: String(c.id), name: c.name }))];
 
   const typeConfig: Record<string, { label: string; color: string; icon: string }> = {
     sale: { label: 'Sale', color: 'badge-info', icon: '🧾' },
@@ -22,10 +35,11 @@ const Transactions: React.FC = () => {
     adjustment: { label: 'Adjustment', color: 'badge-gray', icon: '⚖️' },
   };
 
-  const filtered = mockTransactions.filter(t => {
-    if (selectedCustomer !== 'all' && String(t.customer?.id) !== selectedCustomer) return false;
+  const filtered = transactions.filter(t => {
+    const custId = t.customer_id ?? t.customer?.id;
+    if (selectedCustomer !== 'all' && String(custId) !== selectedCustomer) return false;
     if (filterType !== 'all' && t.type !== filterType) return false;
-    return t.description.toLowerCase().includes(search.toLowerCase()) || t.reference.toLowerCase().includes(search.toLowerCase());
+    return (t.description || '').toLowerCase().includes(search.toLowerCase()) || (t.reference || '').toLowerCase().includes(search.toLowerCase());
   });
 
   const totalCount = filtered.length;
@@ -34,9 +48,9 @@ const Transactions: React.FC = () => {
   const endEntry = Math.min(page * rowsPerPage, totalCount);
   const paginated = filtered.slice((page - 1) * rowsPerPage, page * rowsPerPage);
 
-  const totalAmount = mockTransactions.reduce((a, t) => a + t.amount, 0);
-  const debitAmount = mockTransactions.filter(t => t.type === 'sale' || t.type === 'purchase').reduce((a, t) => a + t.amount, 0);
-  const creditAmount = mockTransactions.filter(t => t.type !== 'sale' && t.type !== 'purchase').reduce((a, t) => a + t.amount, 0);
+  const totalAmount = transactions.reduce((a, t) => a + Number(t.amount || 0), 0);
+  const debitAmount = transactions.filter(t => t.type === 'sale' || t.type === 'purchase').reduce((a, t) => a + Number(t.amount || 0), 0);
+  const creditAmount = transactions.filter(t => t.type !== 'sale' && t.type !== 'purchase').reduce((a, t) => a + Number(t.amount || 0), 0);
 
   const getPageNums = (): number[] => {
     const arr: number[] = [];
@@ -99,7 +113,7 @@ const Transactions: React.FC = () => {
           { label: 'Total Volume', value: formatCurrency(totalAmount), icon: 'time', color: 'emerald' },
           { label: 'Debit (Sales/Purchases)', value: formatCurrency(debitAmount), icon: 'warn', color: 'amber' },
           { label: 'Credit (Payments)', value: formatCurrency(creditAmount), icon: 'ok', color: 'blue' },
-          { label: 'Total Logs', value: mockTransactions.length, icon: 'box', color: 'purple' },
+          { label: 'Total Logs', value: transactions.length, icon: 'box', color: 'purple' },
         ].map(s => (
           <div key={s.label} className={`stat-card ${s.color}`}>
             <div className={`stat-icon ${s.color}`}>{s.icon}</div>
@@ -131,7 +145,7 @@ const Transactions: React.FC = () => {
 
       {/* Customer Summary (if specific customer selected) */}
       {selectedCustomer !== 'all' && (() => {
-        const c = mockCustomers.find(cu => String(cu.id) === selectedCustomer);
+        const c = customerList.find(cu => String(cu.id) === selectedCustomer);
         if (!c) return null;
         return (
           <div className="card" style={{ marginBottom: 16, padding: '16px' }}>

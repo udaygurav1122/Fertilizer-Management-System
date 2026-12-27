@@ -1,18 +1,74 @@
-import React, { useState } from 'react';
-import { mockSales, mockCustomers, mockProducts, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 import type { Sale } from '../types';
 import { useShop } from '../context/ShopContext';
 
-const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
-  const [items, setItems] = useState([{ product: '', qty: 1, rate: 0, discount: 0, gst: 5, total: 0 }]);
+const NewSaleModal = ({
+  customers,
+  products,
+  onClose,
+  onSaved,
+}: {
+  customers: any[];
+  products: any[];
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const [customerId, setCustomerId] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paidAmount, setPaidAmount] = useState('0');
+  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [items, setItems] = useState([{ product_id: '', qty: 1, rate: 0, discount: 0, gst: 5 }]);
+  const [saving, setSaving] = useState(false);
 
-  const addItem = () => setItems(prev => [...prev, { product: '', qty: 1, rate: 0, discount: 0, gst: 5, total: 0 }]);
+  const addItem = () => setItems(prev => [...prev, { product_id: '', qty: 1, rate: 0, discount: 0, gst: 5 }]);
   const removeItem = (i: number) => setItems(prev => prev.filter((_, idx) => idx !== i));
+  const updateItem = (idx: number, patch: Record<string, any>) => {
+    setItems(prev => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  };
 
   const grandTotal = items.reduce((a, it) => {
     const subtotal = it.qty * it.rate * (1 - it.discount / 100);
     return a + subtotal * (1 + it.gst / 100);
   }, 0);
+
+  const handleSave = async () => {
+    if (!customerId) {
+      toast.error('Please select a customer');
+      return;
+    }
+    const validItems = items.filter(it => it.product_id);
+    if (validItems.length === 0) {
+      toast.error('Please select at least one product');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createSale({
+        customer_id: Number(customerId),
+        invoice_date: invoiceDate,
+        total_amount: Number(grandTotal.toFixed(2)),
+        paid_amount: Number(paidAmount || 0),
+        payment_method: paymentMethod,
+        items: validItems.map(it => ({
+          product_id: Number(it.product_id),
+          quantity: Number(it.qty),
+          rate: Number(it.rate),
+          discount: Number(it.discount),
+          gst: Number(it.gst),
+        })),
+      });
+      toast.success('Invoice saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save invoice');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -25,18 +81,18 @@ const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Invoice Number</label>
-              <input className="form-input" defaultValue="INV-1026" readOnly style={{ background: 'var(--gray-50)' }} />
+              <input className="form-input" value="Auto-generated" readOnly style={{ background: 'var(--gray-50)' }} />
             </div>
             <div className="form-group">
               <label className="form-label">Invoice Date</label>
-              <input className="form-input" type="date" defaultValue={new Date().toISOString().split('T')[0]} />
+              <input className="form-input" type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)} />
             </div>
           </div>
           <div className="form-group">
             <label className="form-label">Customer *</label>
-            <select className="form-select">
+            <select className="form-select" value={customerId} onChange={e => setCustomerId(e.target.value)}>
               <option value="">Select Customer...</option>
-              {mockCustomers.map(c => <option key={c.id} value={c.id}>{c.name} — {c.mobile}</option>)}
+              {customers.map(c => <option key={c.id} value={c.id}>{c.name} — {c.mobile}</option>)}
             </select>
           </div>
 
@@ -46,27 +102,38 @@ const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
               <div key={i} className="line-item-row">
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">Product</label>}
-                  <select className="form-select">
+                  <select
+                    className="form-select"
+                    value={item.product_id}
+                    onChange={e => {
+                      const prod = products.find(p => String(p.id) === e.target.value);
+                      updateItem(i, {
+                        product_id: e.target.value,
+                        rate: prod ? Number(prod.selling_price || 0) : item.rate,
+                        gst: prod ? Number(prod.gst_rate || 5) : item.gst,
+                      });
+                    }}
+                  >
                     <option value="">Select Product...</option>
-                    {mockProducts.map(p => <option key={p.id} value={p.id}>{p.name} ({p.stock} available)</option>)}
+                    {products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.stock} available)</option>)}
                   </select>
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">Qty</label>}
-                  <input className="form-input" type="number" defaultValue={item.qty} min={1} />
+                  <input className="form-input" type="number" value={item.qty} min={1} onChange={e => updateItem(i, { qty: Number(e.target.value || 1) })} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">Rate (Rs.)</label>}
-                  <input className="form-input" type="number" defaultValue={item.rate} />
+                  <input className="form-input" type="number" value={item.rate} onChange={e => updateItem(i, { rate: Number(e.target.value || 0) })} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">Disc %</label>}
-                  <input className="form-input" type="number" defaultValue={item.discount} />
+                  <input className="form-input" type="number" value={item.discount} onChange={e => updateItem(i, { discount: Number(e.target.value || 0) })} />
                 </div>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">GST %</label>}
-                  <select className="form-select" defaultValue="5%">
-                    <option value="0">0%</option><option value="5">5%</option><option value="12">12%</option>
+                  <select className="form-select" value={item.gst} onChange={e => updateItem(i, { gst: Number(e.target.value) })}>
+                    <option value={0}>0%</option><option value={5}>5%</option><option value={12}>12%</option>
                   </select>
                 </div>
                 <button className="btn btn-ghost btn-icon" style={{ marginTop: i === 0 ? 22 : 0 }} onClick={() => removeItem(i)} disabled={items.length === 1}>x</button>
@@ -77,24 +144,24 @@ const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
 
           <div style={{ marginTop: 16, background: 'linear-gradient(135deg, var(--emerald-50), var(--emerald-100))', borderRadius: 10, padding: 16, border: '1px solid var(--emerald-200)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
-              <span>Subtotal</span><strong>{formatCurrency(grandTotal / 1.05)}</strong>
+              <span>Subtotal</span><strong>{formatCurrency(Math.round(grandTotal / 1.05))}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, fontSize: 13 }}>
-              <span>GST (5%)</span><strong>{formatCurrency(grandTotal - grandTotal / 1.05)}</strong>
+              <span>GST</span><strong>{formatCurrency(Math.round(grandTotal - grandTotal / 1.05))}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, fontWeight: 800, color: 'var(--emerald-700)' }}>
-              <span>Grand Total</span><span>{formatCurrency(grandTotal)}</span>
+              <span>Grand Total</span><span>{formatCurrency(Math.round(grandTotal))}</span>
             </div>
           </div>
 
           <div className="form-row" style={{ marginTop: 16 }}>
             <div className="form-group">
               <label className="form-label">Paid Amount (Rs.)</label>
-              <input className="form-input" type="number" placeholder="0" />
+              <input className="form-input" type="number" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} placeholder="0" />
             </div>
             <div className="form-group">
               <label className="form-label">Payment Method</label>
-              <select className="form-select">
+              <select className="form-select" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
                 <option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option><option>Cheque</option>
               </select>
             </div>
@@ -102,7 +169,7 @@ const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={onClose}>Generate Invoice</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : 'Generate Invoice'}</button>
         </div>
       </div>
     </div>
@@ -212,19 +279,44 @@ const Sales: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [showNewSale, setShowNewSale] = useState(false);
+  const [sales, setSales] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [viewInvoice, setViewInvoice] = useState<Sale | undefined>();
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const statuses = ['All', 'paid', 'partial', 'pending'];
-  const filtered = mockSales.filter(s =>
-    (filterStatus === 'All' || s.payment_status === filterStatus) &&
-    (s.invoice_number.toLowerCase().includes(search.toLowerCase()) || s.customer.name.toLowerCase().includes(search.toLowerCase()))
-  );
+  const loadData = useCallback(async () => {
+    try {
+      const [saleList, custList, prodList] = await Promise.all([
+        api.getSales(),
+        api.getCustomers(),
+        api.getProducts(),
+      ]);
+      setSales(saleList);
+      setCustomers(custList);
+      setProducts(prodList);
+    } catch (err) {
+      console.error('Failed to load sales:', err);
+    }
+  }, []);
 
-  const totalSales = mockSales.reduce((a, s) => a + s.total_amount, 0);
-  const totalCollected = mockSales.reduce((a, s) => a + s.paid_amount, 0);
-  const totalOutstanding = mockSales.reduce((a, s) => a + s.outstanding_amount, 0);
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const statuses = ['All', 'paid', 'partial', 'pending'];
+  const filtered = sales.filter(s => {
+    const custName = s.customer_name || s.customer?.name || '';
+    return (
+      (filterStatus === 'All' || s.payment_status === filterStatus) &&
+      ((s.invoice_number || '').toLowerCase().includes(search.toLowerCase()) || custName.toLowerCase().includes(search.toLowerCase()))
+    );
+  });
+
+  const totalSales = sales.reduce((a, s) => a + Number(s.total_amount || 0), 0);
+  const totalCollected = sales.reduce((a, s) => a + Number(s.paid_amount || 0), 0);
+  const totalOutstanding = sales.reduce((a, s) => a + Number(s.outstanding_amount || 0), 0);
 
   const totalCount = filtered.length;
   const totalPages = Math.max(Math.ceil(totalCount / rowsPerPage), 1);
@@ -304,7 +396,7 @@ const Sales: React.FC = () => {
           { label: 'Total Sales', value: formatCurrency(totalSales), icon: 'cart', color: 'emerald' },
           { label: 'Collected', value: formatCurrency(totalCollected), icon: 'ok', color: 'blue' },
           { label: 'Outstanding', value: formatCurrency(totalOutstanding), icon: 'time', color: 'amber' },
-          { label: 'Pending Invoices', value: String(mockSales.filter(s => s.payment_status !== 'paid').length), icon: 'warn', color: 'red' },
+          { label: 'Pending Invoices', value: String(sales.filter(s => s.payment_status !== 'paid').length), icon: 'warn', color: 'red' },
         ].map(s => (
           <div key={s.label} className={`stat-card ${s.color}`}>
             <div className={`stat-icon ${s.color}`}>{s.icon}</div>
@@ -362,16 +454,15 @@ const Sales: React.FC = () => {
                   </td>
                   <td style={{ padding: '11px 14px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className={`avatar avatar-sm ${getAvatarColor(sale.customer.id)}`}>{getInitials(sale.customer.name)}</div>
+                      <div className={`avatar avatar-sm ${getAvatarColor(sale.customer_id || sale.id)}`}>{getInitials(sale.customer_name || sale.customer?.name || 'C')}</div>
                       <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>{sale.customer.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{sale.customer.mobile}</div>
+                        <div style={{ fontWeight: 600, fontSize: 13 }}>{sale.customer_name || sale.customer?.name}</div>
                       </div>
                     </div>
                   </td>
                   <td style={{ padding: '11px 14px' }}>
-                    <div style={{ fontSize: 13, fontWeight: 500 }}>{sale.items[0]?.product.name}</div>
-                    {sale.items.length > 1 && <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{sale.items.length - 1} more items</div>}
+                    <div style={{ fontSize: 13, fontWeight: 500 }}>{sale.items?.[0]?.product_name || sale.items?.[0]?.product?.name || '—'}</div>
+                    {sale.items?.length > 1 && <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>+{sale.items.length - 1} more items</div>}
                   </td>
                   <td style={{ padding: '11px 14px', fontWeight: 700, fontSize: 13 }}>{formatCurrency(sale.total_amount)}</td>
                   <td style={{ padding: '11px 14px', color: 'var(--emerald-600)', fontWeight: 600, fontSize: 13 }}>{formatCurrency(sale.paid_amount)}</td>
@@ -413,7 +504,7 @@ const Sales: React.FC = () => {
         </div>
       </div>
 
-      {showNewSale && <NewSaleModal onClose={() => setShowNewSale(false)} />}
+      {showNewSale && <NewSaleModal customers={customers} products={products} onClose={() => setShowNewSale(false)} onSaved={loadData} />}
       {viewInvoice && <InvoiceModal sale={viewInvoice} onClose={() => setViewInvoice(undefined)} />}
     </div>
   );

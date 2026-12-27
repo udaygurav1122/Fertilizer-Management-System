@@ -1,40 +1,74 @@
-import React, { useState } from 'react';
-import { mockExpenses, formatCurrency, formatDate } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, formatDate } from '../data/mockData';
+import { api } from '../services/api';
 
-const AddExpenseModal = ({ onClose }: { onClose: () => void }) => (
-  <div className="modal-overlay" onClick={onClose}>
-    <div className="modal modal-md" onClick={e => e.stopPropagation()}>
-      <div className="modal-header">
-        <h3>Add Expense</h3>
-        <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
-      </div>
-      <div className="modal-body">
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Expense Number</label><input className="form-input" defaultValue="EXP-046" readOnly style={{ background: 'var(--gray-50)' }} /></div>
-          <div className="form-group"><label className="form-label">Date *</label><input className="form-input" type="date" defaultValue={new Date().toISOString().split('T')[0]} /></div>
+const AddExpenseModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) => {
+  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [category, setCategory] = useState('Transport');
+  const [amount, setAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('Cash');
+  const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!amount || Number(amount) <= 0) {
+      toast.error('Please enter a valid amount');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createExpense({
+        date,
+        category,
+        amount: Number(amount),
+        payment_method: paymentMethod,
+        description: description.trim(),
+      });
+      toast.success('Expense saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save expense');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal modal-md" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Add Expense</h3>
+          <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Category *</label>
-            <select className="form-select">
-              <option>Transport</option><option>Labour</option><option>Warehouse</option>
-              <option>Electricity</option><option>Maintenance</option><option>Packaging</option><option>Other</option>
-            </select>
+        <div className="modal-body">
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Expense Number</label><input className="form-input" value="Auto-generated" readOnly style={{ background: 'var(--gray-50)' }} /></div>
+            <div className="form-group"><label className="form-label">Date *</label><input className="form-input" type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
           </div>
-          <div className="form-group"><label className="form-label">Amount (Rs.) *</label><input className="form-input" type="number" placeholder="0" /></div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Category *</label>
+              <select className="form-select" value={category} onChange={e => setCategory(e.target.value)}>
+                <option>Transport</option><option>Labour</option><option>Warehouse</option>
+                <option>Electricity</option><option>Maintenance</option><option>Packaging</option><option>Other</option>
+              </select>
+            </div>
+            <div className="form-group"><label className="form-label">Amount (Rs.) *</label><input className="form-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0" /></div>
+          </div>
+          <div className="form-group"><label className="form-label">Payment Method</label>
+            <select className="form-select" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option></select>
+          </div>
+          <div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" rows={3} value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe the expense..." /></div>
         </div>
-        <div className="form-group"><label className="form-label">Payment Method</label>
-          <select className="form-select"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Card</option></select>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : 'Save Expense'}</button>
         </div>
-        <div className="form-group"><label className="form-label">Description</label><textarea className="form-textarea" rows={3} placeholder="Describe the expense..." /></div>
-        <div className="form-group"><label className="form-label">Attachment / Receipt</label><input className="form-input" type="file" accept="image/*,.pdf" /></div>
-      </div>
-      <div className="modal-footer">
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={onClose}>Save Expense</button>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const categoryColors: Record<string, { bg: string; color: string; icon: string }> = {
   Transport: { bg: 'linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)', color: '#1e40af', icon: '🚛' },
@@ -49,22 +83,36 @@ const categoryColors: Record<string, { bg: string; color: string; icon: string }
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Expenses: React.FC = () => {
+  const [expenses, setExpenses] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState('All');
   const [showAdd, setShowAdd] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
+  const loadExpenses = useCallback(async () => {
+    try {
+      const list = await api.getExpenses();
+      setExpenses(list);
+    } catch (err) {
+      console.error('Failed to load expenses:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadExpenses();
+  }, [loadExpenses]);
+
   const categories = ['All', 'Transport', 'Labour', 'Warehouse', 'Electricity', 'Maintenance', 'Packaging', 'Other'];
-  const filtered = mockExpenses.filter(e =>
+  const filtered = expenses.filter(e =>
     (filterCat === 'All' || e.category === filterCat) &&
-    (e.description.toLowerCase().includes(search.toLowerCase()) || e.expense_number.toLowerCase().includes(search.toLowerCase()))
+    ((e.description || '').toLowerCase().includes(search.toLowerCase()) || (e.expense_number || '').toLowerCase().includes(search.toLowerCase()))
   );
 
-  const totalExpenses = mockExpenses.reduce((a, e) => a + e.amount, 0);
+  const totalExpenses = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
   const categoryTotals = categories.slice(1).map(cat => ({
     category: cat,
-    total: mockExpenses.filter(e => e.category === cat).reduce((a, e) => a + e.amount, 0),
+    total: expenses.filter(e => e.category === cat).reduce((a, e) => a + Number(e.amount || 0), 0),
   })).filter(c => c.total > 0).sort((a, b) => b.total - a.total);
 
   const totalCount = filtered.length;
@@ -236,7 +284,7 @@ const Expenses: React.FC = () => {
         </div>
       </div>
 
-      {showAdd && <AddExpenseModal onClose={() => setShowAdd(false)} />}
+      {showAdd && <AddExpenseModal onClose={() => setShowAdd(false)} onSaved={loadExpenses} />}
     </div>
   );
 };

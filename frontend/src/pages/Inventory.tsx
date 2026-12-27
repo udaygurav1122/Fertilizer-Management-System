@@ -1,16 +1,47 @@
-import React, { useState } from 'react';
-import { mockInventory, formatDate } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import { formatDate } from '../data/mockData';
+import { api } from '../services/api';
+
+interface InventoryRow {
+  id: number;
+  product_id: number;
+  product_name: string;
+  product_code: string;
+  category: string;
+  unit: string;
+  available_stock: number;
+  min_stock: number;
+  status: string;
+  last_updated: string;
+}
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Inventory: React.FC = () => {
+  const [inventory, setInventory] = useState<InventoryRow[]>([]);
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState('all');
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const filtered = mockInventory.filter(i => {
-    const matchSearch = i.product.name.toLowerCase().includes(search.toLowerCase()) || i.product.code.toLowerCase().includes(search.toLowerCase()) || i.product.brand.toLowerCase().includes(search.toLowerCase());
+  const loadInventory = useCallback(async () => {
+    try {
+      const list = await api.getInventory();
+      setInventory(list);
+    } catch (err) {
+      console.error('Failed to load inventory:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadInventory();
+  }, [loadInventory]);
+
+  const filtered = inventory.filter(i => {
+    const matchSearch =
+      (i.product_name || '').toLowerCase().includes(search.toLowerCase()) ||
+      (i.product_code || '').toLowerCase().includes(search.toLowerCase()) ||
+      (i.category || '').toLowerCase().includes(search.toLowerCase());
     if (tab === 'all') return matchSearch;
     if (tab === 'low') return matchSearch && i.status === 'low_stock';
     if (tab === 'out') return matchSearch && i.status === 'out_of_stock';
@@ -18,9 +49,9 @@ const Inventory: React.FC = () => {
     return matchSearch;
   });
 
-  const totalStock = mockInventory.reduce((a, i) => a + i.available_stock, 0);
-  const lowCount = mockInventory.filter(i => i.status === 'low_stock').length;
-  const outCount = mockInventory.filter(i => i.status === 'out_of_stock').length;
+  const totalStock = inventory.reduce((a, i) => a + i.available_stock, 0);
+  const lowCount = inventory.filter(i => i.status === 'low_stock').length;
+  const outCount = inventory.filter(i => i.status === 'out_of_stock').length;
 
   const totalCount = filtered.length;
   const totalPages = Math.max(Math.ceil(totalCount / rowsPerPage), 1);
@@ -99,7 +130,7 @@ const Inventory: React.FC = () => {
       {/* Stat Grid */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Products', value: mockInventory.length, icon: 'box', color: 'emerald' },
+          { label: 'Total Products', value: inventory.length, icon: 'box', color: 'emerald' },
           { label: 'Total Stock Units', value: totalStock.toLocaleString(), icon: 'ok', color: 'blue' },
           { label: 'Low Stock', value: lowCount, icon: 'warn', color: 'amber' },
           { label: 'Out of Stock', value: outCount, icon: 'time', color: 'red' },
@@ -150,23 +181,23 @@ const Inventory: React.FC = () => {
               {paginated.length === 0 ? (
                 <tr><td colSpan={10} style={{ textAlign: 'center', padding: '40px 14px', color: 'var(--text-secondary)' }}>No inventory records found</td></tr>
               ) : paginated.map((item, idx) => {
-                const pct = Math.min(100, (item.available_stock / Math.max(item.min_stock * 2, item.available_stock)) * 100);
+                const pct = Math.min(100, (item.available_stock / Math.max(item.min_stock * 2, item.available_stock, 1)) * 100);
                 return (
-                  <tr key={item.product.id} style={{ borderBottom: '1px solid var(--border)' }}
+                  <tr key={item.id} style={{ borderBottom: '1px solid var(--border)' }}
                     onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = 'var(--emerald-50)'}
                     onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = ''}>
                     <td style={{ padding: '11px 14px', fontSize: 13, color: 'var(--text-secondary)' }}>{(page - 1) * rowsPerPage + idx + 1}</td>
                     <td style={{ padding: '11px 14px' }}>
-                      <div style={{ fontWeight: 600, fontSize: 13 }}>{item.product.name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.product.code} &middot; {item.product.brand}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{item.product_name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.product_code}</div>
                     </td>
-                    <td style={{ padding: '11px 14px' }}><span className="badge badge-info">{item.product.category}</span></td>
+                    <td style={{ padding: '11px 14px' }}><span className="badge badge-info">{item.category || 'General'}</span></td>
                     <td style={{ padding: '11px 14px' }}>
                       <div style={{ fontWeight: 700, fontSize: 14, color: item.status === 'out_of_stock' ? 'var(--red-500)' : item.status === 'low_stock' ? 'var(--amber-500)' : 'var(--emerald-600)' }}>
-                        {item.available_stock} {item.product.unit}
+                        {item.available_stock} {item.unit}
                       </div>
                     </td>
-                    <td style={{ padding: '11px 14px', fontSize: 13 }}>{item.min_stock} {item.product.unit}</td>
+                    <td style={{ padding: '11px 14px', fontSize: 13 }}>{item.min_stock} {item.unit}</td>
                     <td style={{ padding: '11px 14px', minWidth: 120 }}>
                       <div className="progress-bar" style={{ marginBottom: 4, height: 6, borderRadius: 3, background: 'var(--gray-200)', overflow: 'hidden' }}>
                         <div style={{
@@ -178,13 +209,31 @@ const Inventory: React.FC = () => {
                       </div>
                       <div style={{ fontSize: 10, color: 'var(--text-secondary)' }}>{Math.round(pct)}% safe level</div>
                     </td>
-                    <td style={{ padding: '11px 14px', fontSize: 12 }}>{formatDate(item.product.exp_date)}</td>
+                    <td style={{ padding: '11px 14px', fontSize: 12 }}>—</td>
                     <td style={{ padding: '11px 14px' }}>{statusBadge(item.status)}</td>
                     <td style={{ padding: '11px 14px', fontSize: 12, color: 'var(--text-secondary)' }}>{formatDate(item.last_updated)}</td>
                     <td style={{ padding: '11px 14px' }}>
                       <div style={{ display: 'flex', gap: 4 }}>
-                        <button className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 9px', borderRadius: 8 }}>In</button>
-                        <button className="btn btn-sm btn-ghost" style={{ padding: '5px 9px', borderRadius: 8 }}>Out</button>
+                        <button
+                          className="btn btn-sm btn-emerald-outline"
+                          style={{ padding: '5px 9px', borderRadius: 8 }}
+                          onClick={async () => {
+                            await api.updateInventory(item.id, { available_stock: item.available_stock + 1 });
+                            loadInventory();
+                          }}
+                        >
+                          +1
+                        </button>
+                        <button
+                          className="btn btn-sm btn-ghost"
+                          style={{ padding: '5px 9px', borderRadius: 8 }}
+                          onClick={async () => {
+                            await api.updateInventory(item.id, { available_stock: Math.max(0, item.available_stock - 1) });
+                            loadInventory();
+                          }}
+                        >
+                          -1
+                        </button>
                       </div>
                     </td>
                   </tr>

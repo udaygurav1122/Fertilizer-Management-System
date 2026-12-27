@@ -1,74 +1,179 @@
-import React, { useState } from 'react';
-import { mockSuppliers, mockProducts, mockPurchases, formatCurrency, formatDate } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, formatDate } from '../data/mockData';
+import { api } from '../services/api';
 
-const NewPurchaseModal = ({ onClose }: { onClose: () => void }) => (
-  <div className="modal-overlay" onClick={onClose}>
-    <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
-      <div className="modal-header">
-        <h3>New Purchase Entry</h3>
-        <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
-      </div>
-      <div className="modal-body">
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Purchase Number</label><input className="form-input" defaultValue="PUR-0089" readOnly style={{ background: 'var(--gray-50)' }} /></div>
-          <div className="form-group"><label className="form-label">Purchase Date</label><input className="form-input" type="date" defaultValue={new Date().toISOString().split('T')[0]} /></div>
+const NewPurchaseModal = ({
+  suppliers,
+  products,
+  onClose,
+  onSaved,
+}: {
+  suppliers: any[];
+  products: any[];
+  onClose: () => void;
+  onSaved: () => void;
+}) => {
+  const [supplierId, setSupplierId] = useState('');
+  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0]);
+  const [paidAmount, setPaidAmount] = useState('0');
+  const [items, setItems] = useState([{ product_id: '', quantity: 1, purchase_price: 0, discount: 0, gst: 5, batch_number: '' }]);
+  const [saving, setSaving] = useState(false);
+
+  const updateItem = (idx: number, patch: Record<string, any>) => {
+    setItems(prev => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  };
+
+  const grandTotal = items.reduce((a, it) => {
+    const sub = it.quantity * it.purchase_price * (1 - it.discount / 100);
+    return a + sub * (1 + it.gst / 100);
+  }, 0);
+
+  const handleSave = async () => {
+    if (!supplierId) {
+      toast.error('Please select a supplier');
+      return;
+    }
+    const validItems = items.filter(it => it.product_id);
+    if (validItems.length === 0) {
+      toast.error('Please select at least one product');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createPurchase({
+        supplier_id: Number(supplierId),
+        purchase_date: purchaseDate,
+        total_amount: Number(grandTotal.toFixed(2)),
+        paid_amount: Number(paidAmount || 0),
+        items: validItems.map(it => ({
+          product_id: Number(it.product_id),
+          quantity: Number(it.quantity),
+          purchase_price: Number(it.purchase_price),
+          discount: Number(it.discount),
+          gst: Number(it.gst),
+          batch_number: it.batch_number,
+        })),
+      });
+      toast.success('Purchase saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save purchase');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>New Purchase Entry</h3>
+          <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
-        <div className="form-group">
-          <label className="form-label">Supplier *</label>
-          <select className="form-select">
-            <option value="">Select Supplier...</option>
-            {mockSuppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        </div>
-        <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>Purchase Items</div>
-        <div style={{ background: 'var(--gray-50)', borderRadius: 10, padding: 14, border: '1px solid var(--border)', marginBottom: 14 }}>
-          <div className="line-item-row">
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label">Product</label>
-              <select className="form-select"><option>Select Product...</option>{mockProducts.map(p => <option key={p.id}>{p.name}</option>)}</select>
+        <div className="modal-body">
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Purchase Number</label><input className="form-input" value="Auto-generated" readOnly style={{ background: 'var(--gray-50)' }} /></div>
+            <div className="form-group"><label className="form-label">Purchase Date</label><input className="form-input" type="date" value={purchaseDate} onChange={e => setPurchaseDate(e.target.value)} /></div>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Supplier *</label>
+            <select className="form-select" value={supplierId} onChange={e => setSupplierId(e.target.value)}>
+              <option value="">Select Supplier...</option>
+              {suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>Purchase Items</div>
+          <div style={{ background: 'var(--gray-50)', borderRadius: 10, padding: 14, border: '1px solid var(--border)', marginBottom: 14 }}>
+            {items.map((item, idx) => (
+              <div key={idx} className="line-item-row">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  {idx === 0 && <label className="form-label">Product</label>}
+                  <select
+                    className="form-select"
+                    value={item.product_id}
+                    onChange={e => {
+                      const prod = products.find(p => String(p.id) === e.target.value);
+                      updateItem(idx, {
+                        product_id: e.target.value,
+                        purchase_price: prod ? Number(prod.purchase_price || 0) : item.purchase_price,
+                        gst: prod ? Number(prod.gst_rate || 5) : item.gst,
+                        batch_number: prod?.batch_number || '',
+                      });
+                    }}
+                  >
+                    <option value="">Select Product...</option>
+                    {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>{idx === 0 && <label className="form-label">Quantity</label>}<input className="form-input" type="number" min={1} value={item.quantity} onChange={e => updateItem(idx, { quantity: Number(e.target.value || 1) })} /></div>
+                <div className="form-group" style={{ marginBottom: 0 }}>{idx === 0 && <label className="form-label">Purchase Price</label>}<input className="form-input" type="number" value={item.purchase_price} onChange={e => updateItem(idx, { purchase_price: Number(e.target.value || 0) })} /></div>
+                <div className="form-group" style={{ marginBottom: 0 }}>{idx === 0 && <label className="form-label">Discount %</label>}<input className="form-input" type="number" value={item.discount} onChange={e => updateItem(idx, { discount: Number(e.target.value || 0) })} /></div>
+                <div className="form-group" style={{ marginBottom: 0 }}>{idx === 0 && <label className="form-label">GST %</label>}<select className="form-select" value={item.gst} onChange={e => updateItem(idx, { gst: Number(e.target.value) })}><option value={0}>0%</option><option value={5}>5%</option><option value={12}>12%</option></select></div>
+                <div className="form-group" style={{ marginBottom: 0 }}>{idx === 0 && <label className="form-label">Batch No</label>}<input className="form-input" value={item.batch_number} onChange={e => updateItem(idx, { batch_number: e.target.value })} placeholder="B2024-01" /></div>
+              </div>
+            ))}
+            <button className="btn btn-sm btn-emerald-outline" onClick={() => setItems(prev => [...prev, { product_id: '', quantity: 1, purchase_price: 0, discount: 0, gst: 5, batch_number: '' }])}>+ Add Item</button>
+          </div>
+          <div style={{ background: 'var(--emerald-50)', borderRadius: 10, padding: 14, border: '1px solid var(--emerald-200)', marginBottom: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16, color: 'var(--emerald-700)' }}>
+              <span>Total Amount</span><span>{formatCurrency(Math.round(grandTotal))}</span>
             </div>
-            <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">Quantity</label><input className="form-input" type="number" defaultValue={1} /></div>
-            <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">Purchase Price</label><input className="form-input" type="number" defaultValue={0} /></div>
-            <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">Discount %</label><input className="form-input" type="number" defaultValue={0} /></div>
-            <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">GST %</label><select className="form-select" defaultValue="5%"><option>0%</option><option>5%</option><option>12%</option></select></div>
-            <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">Batch No</label><input className="form-input" placeholder="B2024-01" /></div>
           </div>
-          <button className="btn btn-sm btn-emerald-outline">+ Add Item</button>
-        </div>
-        <div style={{ background: 'var(--emerald-50)', borderRadius: 10, padding: 14, border: '1px solid var(--emerald-200)', marginBottom: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16, color: 'var(--emerald-700)' }}>
-            <span>Total Amount</span><span>Rs. 0</span>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Paid Amount (Rs.)</label><input className="form-input" type="number" value={paidAmount} onChange={e => setPaidAmount(e.target.value)} placeholder="0" /></div>
+            <div className="form-group"><label className="form-label">Payment Method</label><select className="form-select"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div>
           </div>
         </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Paid Amount (Rs.)</label><input className="form-input" type="number" placeholder="0" /></div>
-          <div className="form-group"><label className="form-label">Payment Method</label><select className="form-select"><option>Cash</option><option>UPI</option><option>Bank Transfer</option><option>Cheque</option></select></div>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : 'Save Purchase'}</button>
         </div>
-      </div>
-      <div className="modal-footer">
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={onClose}>Save Purchase</button>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Purchases: React.FC = () => {
+  const [purchases, setPurchases] = useState<any[]>([]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [showNew, setShowNew] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
+  const loadData = useCallback(async () => {
+    try {
+      const [purList, supList, prodList] = await Promise.all([
+        api.getPurchases(),
+        api.getSuppliers(),
+        api.getProducts(),
+      ]);
+      setPurchases(purList);
+      setSuppliers(supList);
+      setProducts(prodList);
+    } catch (err) {
+      console.error('Failed to load purchases:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
   const statuses = ['All', 'Paid', 'Partial', 'Pending'];
 
-  const filtered = mockPurchases.filter(p => {
-    const matchStatus = filterStatus === 'All' || p.status.toLowerCase() === filterStatus.toLowerCase();
-    const matchSearch = p.purchase_number.toLowerCase().includes(search.toLowerCase()) ||
-      p.supplier.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.product.toLowerCase().includes(search.toLowerCase());
+  const filtered = purchases.filter(p => {
+    const pStatus = (p.payment_status || p.status || '').toLowerCase();
+    const supName = (p.supplier_name || p.supplier?.name || '').toLowerCase();
+    const itemNames = Array.isArray(p.items) ? p.items.map((i: any) => i.product_name || '').join(', ').toLowerCase() : (p.product || '').toLowerCase();
+    const matchStatus = filterStatus === 'All' || pStatus === filterStatus.toLowerCase();
+    const matchSearch = (p.purchase_number || '').toLowerCase().includes(search.toLowerCase()) || supName.includes(search.toLowerCase()) || itemNames.includes(search.toLowerCase());
     return matchStatus && matchSearch;
   });
 
@@ -147,10 +252,10 @@ const Purchases: React.FC = () => {
       {/* Stats */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Purchases', value: formatCurrency(mockPurchases.reduce((a, p) => a + p.total_amount, 0)), icon: 'cart', color: 'emerald' },
-          { label: 'Total Paid', value: formatCurrency(mockPurchases.reduce((a, p) => a + p.paid_amount, 0)), icon: 'ok', color: 'blue' },
-          { label: 'Outstanding', value: formatCurrency(mockPurchases.reduce((a, p) => a + p.outstanding, 0)), icon: 'time', color: 'amber' },
-          { label: 'This Month', value: formatCurrency(1200000), icon: 'cal', color: 'purple' },
+          { label: 'Total Purchases', value: formatCurrency(purchases.reduce((a, p) => a + Number(p.total_amount || 0), 0)), icon: 'cart', color: 'emerald' },
+          { label: 'Total Paid', value: formatCurrency(purchases.reduce((a, p) => a + Number(p.paid_amount || 0), 0)), icon: 'ok', color: 'blue' },
+          { label: 'Outstanding', value: formatCurrency(purchases.reduce((a, p) => a + Number(p.outstanding_amount ?? p.outstanding ?? 0), 0)), icon: 'time', color: 'amber' },
+          { label: 'Total Orders', value: String(purchases.length), icon: 'cal', color: 'purple' },
         ].map(s => (
           <div key={s.label} className={`stat-card ${s.color}`}>
             <div className={`stat-icon ${s.color}`}>{s.icon}</div>
@@ -201,20 +306,21 @@ const Purchases: React.FC = () => {
                     <span style={{ fontWeight: 700, color: 'var(--emerald-700)', fontSize: 13 }}>{p.purchase_number}</span>
                   </td>
                   <td style={{ padding: '11px 14px' }}>
-                    <div style={{ fontWeight: 600, fontSize: 13 }}>{p.supplier.name}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{p.supplier.contact_person}</div>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>{p.supplier_name || p.supplier?.name}</div>
                   </td>
                   <td style={{ padding: '11px 14px', fontSize: 13 }}>{formatDate(p.purchase_date)}</td>
                   <td style={{ padding: '11px 14px' }}>
-                    <div style={{ fontSize: 13, fontWeight: 500 }}>{p.product}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>Qty: {p.qty}</div>
+                    <div style={{ fontSize: 13, fontWeight: 500 }}>{p.items?.[0]?.product_name || p.product || '—'}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      {p.items?.length ? `${p.items.reduce((a: number, it: any) => a + Number(it.quantity || 0), 0)} units` : p.qty}
+                    </div>
                   </td>
                   <td style={{ padding: '11px 14px', fontWeight: 700, fontSize: 13 }}>{formatCurrency(p.total_amount)}</td>
                   <td style={{ padding: '11px 14px', color: 'var(--emerald-600)', fontWeight: 600, fontSize: 13 }}>{formatCurrency(p.paid_amount)}</td>
-                  <td style={{ padding: '11px 14px', color: p.outstanding > 0 ? 'var(--amber-500)' : 'var(--emerald-600)', fontWeight: 600, fontSize: 13 }}>
-                    {p.outstanding > 0 ? formatCurrency(p.outstanding) : '-'}
+                  <td style={{ padding: '11px 14px', color: (p.outstanding_amount ?? p.outstanding ?? 0) > 0 ? 'var(--amber-500)' : 'var(--emerald-600)', fontWeight: 600, fontSize: 13 }}>
+                    {(p.outstanding_amount ?? p.outstanding ?? 0) > 0 ? formatCurrency(p.outstanding_amount ?? p.outstanding) : '-'}
                   </td>
-                  <td style={{ padding: '11px 14px' }}>{statusBadge(p.status)}</td>
+                  <td style={{ padding: '11px 14px' }}>{statusBadge(p.payment_status || p.status)}</td>
                   <td style={{ padding: '11px 14px' }}>
                     <div style={{ display: 'flex', gap: 4 }}>
                       <button className="btn btn-sm btn-emerald-outline" style={{ padding: '5px 9px', borderRadius: 8 }}>View</button>
@@ -246,7 +352,7 @@ const Purchases: React.FC = () => {
         </div>
       </div>
 
-      {showNew && <NewPurchaseModal onClose={() => setShowNew(false)} />}
+      {showNew && <NewPurchaseModal suppliers={suppliers} products={products} onClose={() => setShowNew(false)} onSaved={loadData} />}
     </div>
   );
 };

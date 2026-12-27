@@ -1,11 +1,44 @@
-import React, { useState } from 'react';
-import { mockMessages, mockCustomers, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 import { useShop } from '../context/ShopContext';
 
-const ComposeModal = ({ onClose }: { onClose: () => void }) => {
+const ComposeModal = ({ customers, onClose, onSaved }: { customers: any[]; onClose: () => void; onSaved: () => void }) => {
   const { shop } = useShop();
   const [preview, setPreview] = useState(false);
-  const customer = mockCustomers[0];
+  const [customerId, setCustomerId] = useState(customers[0]?.id ? String(customers[0].id) : '');
+  const [messageType, setMessageType] = useState('WhatsApp');
+  const [subject, setSubject] = useState('Payment Reminder');
+  const [body, setBody] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const customer = customers.find(c => String(c.id) === customerId) || customers[0];
+
+  const handleSend = async () => {
+    if (!customerId) {
+      toast.error('Please select a customer');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createMessage({
+        customer_id: Number(customerId),
+        message_type: messageType,
+        subject,
+        body: body || `Dear ${customer?.name || 'Customer'}, please clear your outstanding balance.`,
+        amount: customer?.outstanding || 0,
+        status: 'sent',
+      });
+      toast.success('Message saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to send message');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -17,21 +50,20 @@ const ComposeModal = ({ onClose }: { onClose: () => void }) => {
         <div className="modal-body">
           <div className="form-group">
             <label className="form-label">Customer *</label>
-            <select className="form-select">
-              {mockCustomers.filter(c => c.outstanding > 0).map(c => (
-                <option key={c.id}>{c.name} — Outstanding: {formatCurrency(c.outstanding)}</option>
+            <select className="form-select" value={customerId} onChange={e => setCustomerId(e.target.value)}>
+              {customers.length === 0 && <option value="">No customers available</option>}
+              {customers.map(c => (
+                <option key={c.id} value={c.id}>{c.name} — Outstanding: {formatCurrency(c.outstanding)}</option>
               ))}
             </select>
           </div>
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Message Type</label>
-              <select className="form-select">
-                <option>Payment Due Reminder</option>
-                <option>Overdue Payment Reminder</option>
-                <option>Payment Confirmation</option>
-                <option>Product Availability</option>
-                <option>New Product Notification</option>
+              <select className="form-select" value={messageType} onChange={e => setMessageType(e.target.value)}>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="SMS">SMS</option>
+                <option value="Email">Email</option>
               </select>
             </div>
             <div className="form-group">
@@ -45,7 +77,7 @@ const ComposeModal = ({ onClose }: { onClose: () => void }) => {
           </div>
           <div className="form-group">
             <label className="form-label">Subject</label>
-            <input className="form-input" defaultValue={`Payment Reminder - ${customer.name} - Outstanding Rs. ${customer.outstanding.toLocaleString()}`} />
+            <input className="form-input" value={subject} onChange={e => setSubject(e.target.value)} />
           </div>
 
           <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
@@ -76,37 +108,22 @@ const ComposeModal = ({ onClose }: { onClose: () => void }) => {
           {!preview ? (
             <div className="form-group">
               <label className="form-label">Message Body</label>
-              <textarea className="form-textarea" rows={7} defaultValue={`Dear ${customer.name},
-
-This is a gentle reminder that you have an outstanding payment of Rs. ${customer.outstanding.toLocaleString()} with us.
-
-Invoice: INV-1025
-Amount Due: Rs. ${customer.outstanding.toLocaleString()}
-
-Kindly make the payment at your earliest convenience.
-
-Thank you for your continued business.
-
-Best regards,
-${shop.name}
-Phone: ${shop.phone}`} />
+              <textarea className="form-textarea" rows={7} value={body} onChange={e => setBody(e.target.value)} placeholder={`Dear ${customer?.name || 'Customer'},\n\nThis is a gentle reminder regarding your outstanding balance.\n\nBest regards,\n${shop.name}`} />
             </div>
           ) : (
             <div style={{ background: 'var(--gray-50)', border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
-              <div style={{ fontWeight: 700, marginBottom: 10, color: 'var(--text-secondary)', fontSize: 12, textTransform: 'uppercase' }}>Email Preview</div>
-              <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 14 }}>To: {customer.email}</div>
-              <div style={{ fontWeight: 600, marginBottom: 12, fontSize: 13, color: 'var(--emerald-600)' }}>Subject: Payment Reminder - {customer.name}</div>
+              <div style={{ fontWeight: 700, marginBottom: 10, color: 'var(--text-secondary)', fontSize: 12, textTransform: 'uppercase' }}>Message Preview</div>
+              <div style={{ fontWeight: 700, marginBottom: 4, fontSize: 14 }}>To: {customer?.name || 'Customer'} ({customer?.email || customer?.mobile || '—'})</div>
+              <div style={{ fontWeight: 600, marginBottom: 12, fontSize: 13, color: 'var(--emerald-600)' }}>Subject: {subject}</div>
               <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-line' }}>
-                {`Dear ${customer.name},\n\nThis is a gentle reminder that you have an outstanding payment of Rs. ${customer.outstanding.toLocaleString()} with us.\n\n`}
-                <span style={{ fontWeight: 700, color: 'var(--red-500)' }}>Amount Due: Rs. {customer.outstanding.toLocaleString()}</span>
-                {`\n\nKindly make the payment at your earliest convenience.\n\nBest regards,\n${shop.name}\nPhone: ${shop.phone}`}
+                {body || `Dear ${customer?.name || 'Customer'},\n\nThis is a gentle reminder regarding your outstanding balance of ${formatCurrency(customer?.outstanding || 0)}.\n\nBest regards,\n${shop.name}`}
               </div>
             </div>
           )}
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={onClose}>Send Email</button>
+          <button className="btn btn-primary" onClick={handleSend} disabled={saving}>{saving ? 'Sending...' : 'Send Message'}</button>
         </div>
       </div>
     </div>
@@ -116,18 +133,38 @@ Phone: ${shop.phone}`} />
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Messages: React.FC = () => {
+  const [messages, setMessages] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('All');
   const [showCompose, setShowCompose] = useState(false);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  const types = ['All', 'Payment Due', 'Overdue', 'Payment Confirmation', 'Product Availability'];
+  const loadData = useCallback(async () => {
+    try {
+      const [msgList, custList] = await Promise.all([
+        api.getMessages(),
+        api.getCustomers(),
+      ]);
+      setMessages(msgList);
+      setCustomers(custList);
+    } catch (err) {
+      console.error('Failed to load messages:', err);
+    }
+  }, []);
 
-  const filtered = mockMessages.filter(m => {
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const types = ['All', 'WhatsApp', 'SMS', 'Email'];
+
+  const filtered = messages.filter(m => {
+    const custName = m.customer_name || m.customer?.name || '';
     const matchType = filterType === 'All' || m.message_type === filterType;
-    const matchSearch = m.customer.name.toLowerCase().includes(search.toLowerCase()) ||
-      m.subject.toLowerCase().includes(search.toLowerCase());
+    const matchSearch = custName.toLowerCase().includes(search.toLowerCase()) ||
+      (m.subject || '').toLowerCase().includes(search.toLowerCase());
     return matchType && matchSearch;
   });
 
@@ -202,10 +239,10 @@ const Messages: React.FC = () => {
       {/* Stats */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Sent', value: mockMessages.filter(m => m.status === 'sent').length, icon: 'ok', color: 'emerald' },
-          { label: 'Pending', value: mockMessages.filter(m => m.status === 'pending').length, icon: 'time', color: 'amber' },
-          { label: 'Payment Reminders', value: mockMessages.filter(m => m.message_type.includes('Payment')).length, icon: 'cart', color: 'blue' },
-          { label: 'Customers Reminded', value: new Set(mockMessages.map(m => m.customer.id)).size, icon: 'box', color: 'purple' },
+          { label: 'Total Sent', value: messages.filter(m => m.status === 'sent').length, icon: 'ok', color: 'emerald' },
+          { label: 'Pending', value: messages.filter(m => m.status === 'pending').length, icon: 'time', color: 'amber' },
+          { label: 'WhatsApp', value: messages.filter(m => m.message_type === 'WhatsApp').length, icon: 'cart', color: 'blue' },
+          { label: 'Customers Reminded', value: new Set(messages.map(m => m.customer_id ?? m.customer?.id)).size, icon: 'box', color: 'purple' },
         ].map(s => (
           <div key={s.label} className={`stat-card ${s.color}`}>
             <div className={`stat-icon ${s.color}`}>{s.icon}</div>
@@ -221,7 +258,7 @@ const Messages: React.FC = () => {
         </div>
         <div className="card-body">
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {mockCustomers.filter(c => c.overdue > 0).map(c => (
+            {customers.filter(c => Number(c.overdue || 0) > 0).map(c => (
               <div key={c.id} style={{ background: 'linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)', border: '1px solid #fca5a5', borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div className={`avatar avatar-sm ${getAvatarColor(c.id)}`}>{getInitials(c.name)}</div>
                 <div>
@@ -277,9 +314,9 @@ const Messages: React.FC = () => {
                     <td style={{ padding: '11px 14px', fontSize: 13, color: 'var(--text-secondary)' }}>{(page - 1) * rowsPerPage + idx + 1}</td>
                     <td style={{ padding: '11px 14px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <div className={`avatar avatar-sm ${getAvatarColor(m.customer.id)}`}>{getInitials(m.customer.name)}</div>
+                        <div className={`avatar avatar-sm ${getAvatarColor(m.customer_id ?? m.customer?.id ?? m.id)}`}>{getInitials(m.customer_name || m.customer?.name || 'C')}</div>
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: 13 }}>{m.customer.name}</div>
+                          <div style={{ fontWeight: 600, fontSize: 13 }}>{m.customer_name || m.customer?.name}</div>
                           <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{m.email}</div>
                         </div>
                       </div>
@@ -323,7 +360,7 @@ const Messages: React.FC = () => {
         </div>
       </div>
 
-      {showCompose && <ComposeModal onClose={() => setShowCompose(false)} />}
+      {showCompose && <ComposeModal customers={customers} onClose={() => setShowCompose(false)} onSaved={loadData} />}
     </div>
   );
 };

@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { mockCustomers, formatCurrency, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { formatCurrency, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 import type { Customer } from '../types';
 
 const CustomerDetailModal = ({ customer, onClose }: { customer: Customer; onClose: () => void }) => {
@@ -112,43 +114,87 @@ const CustomerDetailModal = ({ customer, onClose }: { customer: Customer; onClos
   );
 };
 
-const AddCustomerModal = ({ onClose }: { onClose: () => void }) => (
-  <div className="modal-overlay" onClick={onClose}>
-    <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
-      <div className="modal-header">
-        <h3>Add New Customer</h3>
-        <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
-      </div>
-      <div className="modal-body">
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Customer Name *</label><input className="form-input" placeholder="Full name" /></div>
-          <div className="form-group"><label className="form-label">Mobile Number *</label><input className="form-input" placeholder="10-digit mobile" /></div>
+const AddCustomerModal = ({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) => {
+  const [name, setName] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [email, setEmail] = useState('');
+  const [customerType, setCustomerType] = useState('Regular');
+  const [address, setAddress] = useState('');
+  const [village, setVillage] = useState('');
+  const [taluk, setTaluk] = useState('');
+  const [district, setDistrict] = useState('');
+  const [creditLimit, setCreditLimit] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async () => {
+    if (!name.trim()) {
+      toast.error('Customer Name is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.createCustomer({
+        name: name.trim(),
+        mobile: mobile.trim(),
+        email: email.trim(),
+        customer_type: customerType,
+        address: address.trim(),
+        village: village.trim(),
+        taluk: taluk.trim(),
+        district: district.trim(),
+        credit_limit: Number(creditLimit || 0),
+      });
+      toast.success('Customer saved to database');
+      onSaved();
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to save customer');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal modal-lg" onClick={e => e.stopPropagation()}>
+        <div className="modal-header">
+          <h3>Add New Customer</h3>
+          <button className="btn btn-ghost btn-icon" onClick={onClose}>x</button>
         </div>
-        <div className="form-row">
-          <div className="form-group"><label className="form-label">Email</label><input className="form-input" placeholder="email@example.com" /></div>
-          <div className="form-group"><label className="form-label">Customer Type</label>
-            <select className="form-select"><option>Regular</option><option>Premium</option><option>Wholesale</option></select>
+        <div className="modal-body">
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Customer Name *</label><input className="form-input" value={name} onChange={e => setName(e.target.value)} placeholder="Full name" /></div>
+            <div className="form-group"><label className="form-label">Mobile Number *</label><input className="form-input" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="10-digit mobile" /></div>
           </div>
+          <div className="form-row">
+            <div className="form-group"><label className="form-label">Email</label><input className="form-input" value={email} onChange={e => setEmail(e.target.value)} placeholder="email@example.com" /></div>
+            <div className="form-group"><label className="form-label">Customer Type</label>
+              <select className="form-select" value={customerType} onChange={e => setCustomerType(e.target.value)}><option>Regular</option><option>Premium</option><option>Wholesale</option></select>
+            </div>
+          </div>
+          <div className="form-group"><label className="form-label">Address</label><input className="form-input" value={address} onChange={e => setAddress(e.target.value)} placeholder="Full address" /></div>
+          <div className="form-row-3">
+            <div className="form-group"><label className="form-label">Village</label><input className="form-input" value={village} onChange={e => setVillage(e.target.value)} placeholder="Village" /></div>
+            <div className="form-group"><label className="form-label">Taluk</label><input className="form-input" value={taluk} onChange={e => setTaluk(e.target.value)} placeholder="Taluk" /></div>
+            <div className="form-group"><label className="form-label">District</label><input className="form-input" value={district} onChange={e => setDistrict(e.target.value)} placeholder="District" /></div>
+          </div>
+          <div className="form-group"><label className="form-label">Credit Limit (Rs.)</label><input className="form-input" type="number" value={creditLimit} onChange={e => setCreditLimit(e.target.value)} placeholder="0" /></div>
         </div>
-        <div className="form-group"><label className="form-label">Address</label><input className="form-input" placeholder="Full address" /></div>
-        <div className="form-row-3">
-          <div className="form-group"><label className="form-label">Village</label><input className="form-input" placeholder="Village" /></div>
-          <div className="form-group"><label className="form-label">Taluk</label><input className="form-input" placeholder="Taluk" /></div>
-          <div className="form-group"><label className="form-label">District</label><input className="form-input" placeholder="District" /></div>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+            {saving ? 'Saving...' : 'Save Customer'}
+          </button>
         </div>
-        <div className="form-group"><label className="form-label">Credit Limit (Rs.)</label><input className="form-input" type="number" placeholder="0" /></div>
-      </div>
-      <div className="modal-footer">
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={onClose}>Save Customer</button>
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Customers: React.FC = () => {
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('All');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | undefined>();
@@ -156,8 +202,21 @@ const Customers: React.FC = () => {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
+  const loadCustomers = useCallback(async () => {
+    try {
+      const list = await api.getCustomers();
+      setCustomers(list);
+    } catch (err) {
+      console.error('Failed to load customers:', err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCustomers();
+  }, [loadCustomers]);
+
   const types = ['All', 'Regular', 'Premium', 'Wholesale'];
-  const filtered = mockCustomers.filter(c =>
+  const filtered = customers.filter(c =>
     (filterType === 'All' || c.customer_type === filterType) &&
     (c.name.toLowerCase().includes(search.toLowerCase()) || c.mobile.includes(search) || c.customer_id.toLowerCase().includes(search.toLowerCase()))
   );
@@ -226,10 +285,10 @@ const Customers: React.FC = () => {
       {/* Stat Grid */}
       <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
-          { label: 'Total Customers', value: mockCustomers.length, icon: 'box', color: 'emerald' },
-          { label: 'Active', value: mockCustomers.filter(c => c.status === 'active').length, icon: 'ok', color: 'blue' },
-          { label: 'With Outstanding', value: mockCustomers.filter(c => c.outstanding > 0).length, icon: 'time', color: 'amber' },
-          { label: 'Overdue', value: mockCustomers.filter(c => c.overdue > 0).length, icon: 'warn', color: 'red' },
+          { label: 'Total Customers', value: customers.length, icon: 'box', color: 'emerald' },
+          { label: 'Active', value: customers.filter(c => c.status === 'active').length, icon: 'ok', color: 'blue' },
+          { label: 'With Outstanding', value: customers.filter(c => c.outstanding > 0).length, icon: 'time', color: 'amber' },
+          { label: 'Overdue', value: customers.filter(c => c.overdue > 0).length, icon: 'warn', color: 'red' },
         ].map(s => (
           <div key={s.label} className={`stat-card ${s.color}`}>
             <div className={`stat-icon ${s.color}`}>{s.icon}</div>
@@ -338,7 +397,7 @@ const Customers: React.FC = () => {
       </div>
 
       {selectedCustomer && <CustomerDetailModal customer={selectedCustomer} onClose={() => setSelectedCustomer(undefined)} />}
-      {showAdd && <AddCustomerModal onClose={() => setShowAdd(false)} />}
+      {showAdd && <AddCustomerModal onClose={() => setShowAdd(false)} onSaved={loadCustomers} />}
     </div>
   );
 };

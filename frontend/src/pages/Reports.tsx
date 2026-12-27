@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { mockCustomers, mockSales, mockExpenses, formatCurrency } from '../data/mockData';
+import React, { useState, useEffect } from 'react';
+import { formatCurrency } from '../data/mockData';
+import { api } from '../services/api';
 
 const ReportCard = ({ title, icon, color, onClick }: { title: string; icon: string; color: string; onClick: () => void }) => (
   <button
@@ -36,6 +37,9 @@ const ReportCard = ({ title, icon, color, onClick }: { title: string; icon: stri
 const ROWS_OPTIONS = [5, 10, 25, 50];
 
 const Reports: React.FC = () => {
+  const [customers, setCustomers] = useState<any[]>([]);
+  const [sales, setSales] = useState<any[]>([]);
+  const [expenses, setExpenses] = useState<any[]>([]);
   const [activeReport, setActiveReport] = useState<string | null>('Customer Purchase Report');
   const dateFrom = '2026-09-01';
   const dateTo = '2026-09-30';
@@ -44,10 +48,22 @@ const Reports: React.FC = () => {
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [search, setSearch] = useState('');
 
-  const totalSales = mockSales.reduce((a, s) => a + s.total_amount, 0);
-  const totalCollected = mockSales.reduce((a, s) => a + s.paid_amount, 0);
-  const totalOutstanding = mockSales.reduce((a, s) => a + s.outstanding_amount, 0);
-  const totalExpenses = mockExpenses.reduce((a, e) => a + e.amount, 0);
+  useEffect(() => {
+    Promise.all([
+      api.getCustomers().catch(() => []),
+      api.getSales().catch(() => []),
+      api.getExpenses().catch(() => []),
+    ]).then(([cList, sList, eList]) => {
+      setCustomers(cList);
+      setSales(sList);
+      setExpenses(eList);
+    });
+  }, []);
+
+  const totalSales = sales.reduce((a, s) => a + Number(s.total_amount || 0), 0);
+  const totalCollected = sales.reduce((a, s) => a + Number(s.paid_amount || 0), 0);
+  const totalOutstanding = sales.reduce((a, s) => a + Number(s.outstanding_amount || 0), 0);
+  const totalExpenses = expenses.reduce((a, e) => a + Number(e.amount || 0), 0);
   const profit = totalCollected - totalExpenses;
 
   const reportGroups = [
@@ -104,7 +120,7 @@ const Reports: React.FC = () => {
   ];
 
   // Tabular data for preview
-  const filteredCustomers = mockCustomers.filter(c =>
+  const filteredCustomers = customers.filter(c =>
     c.name.toLowerCase().includes(search.toLowerCase()) || c.mobile.includes(search)
   );
 

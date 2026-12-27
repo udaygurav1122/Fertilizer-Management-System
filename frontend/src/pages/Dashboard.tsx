@@ -1,5 +1,6 @@
-import React from 'react';
-import { mockDashboardStats, mockSales, mockPayments, mockCustomers, mockInventory, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import React, { useEffect, useState } from 'react';
+import { mockDashboardStats, formatCurrency, formatDate, getInitials, getAvatarColor } from '../data/mockData';
+import { api } from '../services/api';
 
 const StatCard = ({ label, value, icon, color, change }: { label: string; value: string; icon: string; color: string; change?: string; up?: boolean }) => (
   <div className={`stat-card ${color}`}>
@@ -13,9 +14,43 @@ const StatCard = ({ label, value, icon, color, change }: { label: string; value:
 );
 
 const Dashboard: React.FC = () => {
-  const s = mockDashboardStats;
-  const lowStock = mockInventory.filter(i => i.status === 'low_stock' || i.status === 'out_of_stock');
-  const overdue = mockCustomers.filter(c => c.overdue > 0);
+  const [stats, setStats] = useState(mockDashboardStats);
+  const [sales, setSales] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
+  const [inventory, setInventory] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
+
+  useEffect(() => {
+    Promise.all([
+      api.getDashboardStats().catch(() => null),
+      api.getSales().catch(() => []),
+      api.getPayments().catch(() => []),
+      api.getInventory().catch(() => []),
+      api.getCustomers().catch(() => []),
+    ]).then(([st, sList, pList, invList, cList]) => {
+      if (st) {
+        setStats(prev => ({
+          ...prev,
+          today_sales: st.today_sales ?? 0,
+          month_sales: st.month_sales ?? 0,
+          total_sales: st.total_sales ?? 0,
+          total_outstanding: st.total_receivables ?? 0,
+          overdue_amount: st.overdue_receivables ?? 0,
+          total_products: st.total_products ?? 0,
+          total_customers: st.total_customers ?? 0,
+          low_stock_count: st.low_stock_count ?? 0,
+        }));
+      }
+      setSales(sList);
+      setPayments(pList);
+      setInventory(invList);
+      setCustomers(cList);
+    });
+  }, []);
+
+  const s = stats;
+  const lowStock = inventory.filter(i => i.status === 'low_stock' || i.status === 'out_of_stock');
+  const overdue = customers.filter(c => Number(c.overdue || 0) > 0);
 
   return (
     <div>
@@ -109,13 +144,13 @@ const Dashboard: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {mockSales.slice(0, 5).map(sale => (
+                  {sales.slice(0, 5).map(sale => (
                     <tr key={sale.id}>
                       <td><span className="font-semibold text-emerald">{sale.invoice_number}</span><br /><span className="text-xs text-muted">{formatDate(sale.invoice_date)}</span></td>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <div className={`avatar avatar-sm ${getAvatarColor(sale.customer.id)}`}>{getInitials(sale.customer.name)}</div>
-                          <span>{sale.customer.name}</span>
+                          <div className={`avatar avatar-sm ${getAvatarColor(sale.customer_id || sale.id)}`}>{getInitials(sale.customer_name || sale.customer?.name || 'C')}</div>
+                          <span>{sale.customer_name || sale.customer?.name}</span>
                         </div>
                       </td>
                       <td><strong>{formatCurrency(sale.total_amount)}</strong></td>
@@ -150,10 +185,10 @@ const Dashboard: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {mockPayments.map(p => (
+                  {payments.slice(0, 5).map(p => (
                     <tr key={p.id}>
                       <td><span className="font-semibold">{p.payment_id}</span><br /><span className="text-xs text-muted">{formatDate(p.payment_date)}</span></td>
-                      <td>{p.customer.name}</td>
+                      <td>{p.customer_name || p.customer?.name}</td>
                       <td><strong className="text-emerald">{formatCurrency(p.amount)}</strong></td>
                       <td><span className="badge badge-info">{p.payment_method}</span></td>
                     </tr>
@@ -172,14 +207,14 @@ const Dashboard: React.FC = () => {
           </div>
           <div className="card-body">
             {lowStock.map(item => (
-              <div key={item.product.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+              <div key={item.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: 13 }}>{item.product.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.product.code} · Min: {item.min_stock} bags</div>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{item.product_name || item.product?.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.product_code || item.product?.code} · Min: {item.min_stock}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontWeight: 700, fontSize: 15, color: item.status === 'out_of_stock' ? 'var(--red-500)' : 'var(--amber-500)' }}>
-                    {item.available_stock} {item.product.unit.split(' ')[0]}
+                    {item.available_stock} {(item.unit || item.product?.unit || '').split(' ')[0]}
                   </div>
                   <span className={`badge ${item.status === 'out_of_stock' ? 'badge-danger' : 'badge-warning'}`}>
                     {item.status === 'out_of_stock' ? 'Out of Stock' : 'Low Stock'}
