@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { LogOut } from 'lucide-react';
@@ -82,12 +82,26 @@ interface LayoutProps {
 
 const Layout: React.FC<LayoutProps> = ({ children }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [showNotifModal, setShowNotifModal] = useState(false);
 
   const { shop } = useShop();
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Close mobile sidebar drawer automatically on route change
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  const handleToggleSidebar = () => {
+    if (window.innerWidth <= 768) {
+      setMobileOpen((prev) => !prev);
+    } else {
+      setCollapsed((prev) => !prev);
+    }
+  };
 
   const pageInfo = pageTitles[location.pathname] || { title: shop.name, subtitle: '' };
 
@@ -99,8 +113,17 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
   return (
     <div className="app-layout">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Clean Light Sidebar */}
-      <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${mobileOpen ? 'open' : ''}`}>
         {/* Brand Header */}
         <div className="sidebar-logo">
           <div className="sidebar-logo-icon">🌱</div>
@@ -123,6 +146,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     to={item.path}
                     className={`nav-item ${isActive ? 'active' : ''}`}
                     title={item.label}
+                    onClick={() => setMobileOpen(false)}
                   >
                     <span className="nav-item-icon">{item.icon}</span>
                     <span className="nav-item-label">{item.label}</span>
@@ -167,11 +191,12 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         <header className="topbar">
           <button
             className="topbar-toggle"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={handleToggleSidebar}
             title="Toggle sidebar"
             aria-label="Toggle sidebar"
+            aria-expanded={mobileOpen}
           >
-            {collapsed ? '→' : '☰'}
+            {mobileOpen ? '✕' : collapsed ? '→' : '☰'}
           </button>
 
           <div className="topbar-title-wrap">

@@ -2122,17 +2122,108 @@ tbody tr:last-child td { border-bottom: none; }
 .animate-fade-in { animation: fadeIn 0.2s ease-out; }
 
 /* Responsive adjustments */
+.sidebar-backdrop {
+  display: none;
+}
+
 @media (max-width: 900px) {
   .login-container { grid-template-columns: 1fr; max-width: 440px; }
   .login-brand-panel { display: none; }
   .login-card-wrapper { padding: 32px 24px; }
 }
-@media (max-width: 700px) {
-  .sidebar { position: fixed; z-index: 100; transform: translateX(-100%); }
-  .sidebar.open { transform: translateX(0); }
+
+@media (max-width: 768px) {
+  .app-layout {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  .main-content {
+    width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 95;
+  }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 270px !important;
+    height: 100dvh;
+    z-index: 100;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+  }
+  .sidebar.open {
+    transform: translateX(0);
+  }
+  .sidebar.open.collapsed .sidebar-logo-text,
+  .sidebar.open.collapsed .nav-section-label,
+  .sidebar.open.collapsed .nav-item-label,
+  .sidebar.open.collapsed .shop-badge-info,
+  .sidebar.open.collapsed .sidebar-exit-btn {
+    display: block;
+  }
+  .topbar {
+    padding: 0 12px;
+    gap: 10px;
+    height: 58px;
+  }
   .topbar-shop { display: none; }
-  .page-content { padding: 16px; }
-  .form-row, .form-row-3 { grid-template-columns: 1fr; }
+  .page-content { padding: 14px; }
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .form-row,
+  .form-row-3,
+  .role-options-grid,
+  .ai-workspace-grid,
+  .settings-layout-grid,
+  .preview-bill-details-grid {
+    grid-template-columns: 1fr;
+  }
+  .stats-grid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+  .card,
+  .table-wrapper {
+    max-width: 100%;
+  }
+  .modal {
+    width: calc(100vw - 24px);
+    max-width: 100%;
+    max-height: 90dvh;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar-subtitle { display: none; }
+  .topbar-logout-pill {
+    padding: 7px 10px;
+  }
+  .topbar-logout-pill span {
+    display: none;
+  }
+  .finance-login-wrapper {
+    padding: 14px;
+    width: 100%;
+  }
+  .finance-login-header {
+    flex-direction: column;
+    text-align: center;
+  }
 }
 
 /* ========================================================
