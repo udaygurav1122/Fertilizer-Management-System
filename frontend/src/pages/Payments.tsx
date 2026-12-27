@@ -119,7 +119,7 @@ const Payments: React.FC = () => {
       </div>
 
       {/* Stats */}
-      <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 20 }}>
+      <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
           { label: 'Total Collected', value: formatCurrency(totalCollected), icon: 'ok', color: 'emerald' },
           { label: 'Today Collected', value: formatCurrency(10000), icon: 'cal', color: 'blue' },

@@ -194,7 +194,7 @@ const Products: React.FC = () => {
       </div>
 
       {/* Stat Cards */}
-      <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)', marginBottom: 20 }}>
+      <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
           { label: 'Total Products', value: mockProducts.length, icon: 'box', color: 'emerald' },
           { label: 'Active', value: mockProducts.filter(p => p.status === 'active').length, icon: 'ok', color: 'emerald' },

@@ -88,10 +88,9 @@ const Receivables: React.FC = () => {
       </div>
 
       {/* KPI Banner with Rich Emerald Gradient */}
-      <div style={{
+      <div className="stat-grid" style={{
         background: 'linear-gradient(135deg, #065f46 0%, #047857 50%, #064e3b 100%)',
         borderRadius: 14, padding: '22px 26px', color: 'white', marginBottom: 20,
-        display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 20,
         boxShadow: '0 8px 24px rgba(4, 120, 87, 0.25)', border: '1px solid rgba(167, 243, 208, 0.2)'
       }}>
         {[

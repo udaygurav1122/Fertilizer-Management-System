@@ -141,7 +141,7 @@ const Expenses: React.FC = () => {
             <div style={{ fontSize: 26, fontWeight: 800, color: 'white', marginTop: 2 }}>{formatCurrency(totalExpenses)}</div>
           </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+        <div className="form-row">
           {categoryTotals.slice(0, 4).map(({ category, total }) => {
             const cfg = categoryColors[category] || categoryColors.Other;
             return (

@@ -178,7 +178,7 @@ const Reports: React.FC = () => {
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 14, opacity: 0.85, letterSpacing: '0.3px' }}>
           Business Snapshot — September 2026
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 20 }}>
+        <div className="stat-grid-5">
           {[
             { label: 'Total Sales', value: formatCurrency(totalSales) },
             { label: 'Collected', value: formatCurrency(totalCollected) },

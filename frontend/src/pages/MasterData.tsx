@@ -64,7 +64,7 @@ const MasterData: React.FC = () => {
         <div><h2>🗂️ Master Data</h2><p>Configure categories, types, and reusable data for your shop</p></div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '260px 220px 1fr', gap: 18, minHeight: 500 }}>
+      <div className="master-data-grid">
         {/* Section Sidebar */}
         <div className="card">
           <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', fontWeight: 700, fontSize: 13 }}>Master Sections</div>

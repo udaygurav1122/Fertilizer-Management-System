@@ -22,7 +22,7 @@ const NewPurchaseModal = ({ onClose }: { onClose: () => void }) => (
         </div>
         <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 10 }}>Purchase Items</div>
         <div style={{ background: 'var(--gray-50)', borderRadius: 10, padding: 14, border: '1px solid var(--border)', marginBottom: 14 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 80px 100px 80px 80px 70px', gap: 8, marginBottom: 8, alignItems: 'end' }}>
+          <div className="line-item-row">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">Product</label>
               <select className="form-select"><option>Select Product...</option>{mockProducts.map(p => <option key={p.id}>{p.name}</option>)}</select>
@@ -145,7 +145,7 @@ const Purchases: React.FC = () => {
       </div>
 
       {/* Stats */}
-      <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 20 }}>
+      <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
           { label: 'Total Purchases', value: formatCurrency(mockPurchases.reduce((a, p) => a + p.total_amount, 0)), icon: 'cart', color: 'emerald' },
           { label: 'Total Paid', value: formatCurrency(mockPurchases.reduce((a, p) => a + p.paid_amount, 0)), icon: 'ok', color: 'blue' },

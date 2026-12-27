@@ -43,7 +43,7 @@ const NewSaleModal = ({ onClose }: { onClose: () => void }) => {
           <div style={{ marginBottom: 14, fontWeight: 700, fontSize: 13 }}>Products / Items</div>
           <div style={{ background: 'var(--gray-50)', borderRadius: 10, padding: 14, border: '1px solid var(--border)' }}>
             {items.map((item, i) => (
-              <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 80px 100px 80px 70px auto', gap: 8, marginBottom: 10, alignItems: 'end' }}>
+              <div key={i} className="line-item-row">
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   {i === 0 && <label className="form-label">Product</label>}
                   <select className="form-select">
@@ -299,7 +299,7 @@ const Sales: React.FC = () => {
       </div>
 
       {/* Stats */}
-      <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 20 }}>
+      <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
           { label: 'Total Sales', value: formatCurrency(totalSales), icon: 'cart', color: 'emerald' },
           { label: 'Collected', value: formatCurrency(totalCollected), icon: 'ok', color: 'blue' },

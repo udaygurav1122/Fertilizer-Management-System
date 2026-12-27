@@ -2126,10 +2126,49 @@ tbody tr:last-child td { border-bottom: none; }
   display: none;
 }
 
+.stat-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 20px;
+}
+
+.master-data-grid {
+  display: grid;
+  grid-template-columns: 260px 220px 1fr;
+  gap: 18px;
+  min-height: 500px;
+}
+
+.line-item-row {
+  display: grid;
+  grid-template-columns: 2fr 80px 100px 80px 80px auto;
+  gap: 8px;
+  margin-bottom: 10px;
+  align-items: end;
+}
+
+@media (max-width: 1024px) {
+  .stat-grid-5 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .master-data-grid {
+    grid-template-columns: 220px 1fr;
+  }
+}
+
 @media (max-width: 900px) {
   .login-container { grid-template-columns: 1fr; max-width: 440px; }
   .login-brand-panel { display: none; }
   .login-card-wrapper { padding: 32px 24px; }
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .grid-2,
+  .grid-3,
+  .master-data-grid {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
 }
 
 @media (max-width: 768px) {
@@ -2185,20 +2224,37 @@ tbody tr:last-child td { border-bottom: none; }
     align-items: flex-start;
     gap: 12px;
   }
+  .filter-bar,
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
   .form-row,
   .form-row-3,
   .role-options-grid,
   .ai-workspace-grid,
   .settings-layout-grid,
-  .preview-bill-details-grid {
+  .preview-bill-details-grid,
+  .users-grid,
+  .users-stats-grid,
+  .stat-grid-5 {
     grid-template-columns: 1fr;
   }
-  .stats-grid {
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  .line-item-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px dashed var(--border);
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
   }
   .card,
-  .table-wrapper {
+  .table-wrapper,
+  .table-container {
     max-width: 100%;
+    overflow-x: auto;
   }
   .modal {
     width: calc(100vw - 24px);
@@ -2209,6 +2265,9 @@ tbody tr:last-child td { border-bottom: none; }
 }
 
 @media (max-width: 480px) {
+  .stat-grid {
+    grid-template-columns: 1fr;
+  }
   .topbar-subtitle { display: none; }
   .topbar-logout-pill {
     padding: 7px 10px;

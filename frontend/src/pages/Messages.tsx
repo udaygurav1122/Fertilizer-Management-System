@@ -200,7 +200,7 @@ const Messages: React.FC = () => {
       </div>
 
       {/* Stats */}
-      <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 20 }}>
+      <div className="stat-grid" style={{ marginBottom: 20 }}>
         {[
           { label: 'Total Sent', value: mockMessages.filter(m => m.status === 'sent').length, icon: 'ok', color: 'emerald' },
           { label: 'Pending', value: mockMessages.filter(m => m.status === 'pending').length, icon: 'time', color: 'amber' },
